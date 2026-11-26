@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="uk" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HPC ШІ-Балансувальник Навантаження — Python / Kotlin / Julia</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        obsidian: '#070b14',
+                        slatepanel: '#0e1525',
+                        slateborder: '#1e293b',
+                        cybercyan: '#06b6d4',
+                        cyberemerald: '#10b981',
+                        cyberamber: '#f59e0b',
+                        cyberrose: '#f43f5e',
+                        cyberviolet: '#8b5cf6'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Користувацька стилізація скролбару та анімацій HPC-дашборду */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #070b14;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
+        .glow-cyan {
+            box-shadow: 0 0 20px -5px rgba(6, 182, 212, 0.35);
+        }
+        .glow-emerald {
+            box-shadow: 0 0 20px -5px rgba(16, 185, 129, 0.35);
+        }
+        .glow-amber {
+            box-shadow: 0 0 20px -5px rgba(245, 158, 11, 0.35);
+        }
+        .grid-bg {
+            background-image: 
+                linear-gradient(to right, rgba(30, 41, 59, 0.25) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(30, 41, 59, 0.25) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.45; }
+        }
+        .animate-pulse-fast {
+            animation: pulseGlow 1.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+    </style>
+</head>
+<body class="bg-obsidian text-slate-200 font-sans antialiased min-h-screen grid-bg selection:bg-cybercyan selection:text-obsidian">
+
+    <!-- Верхня навігаційна панель телеметрії -->
+    <header class="sticky top-0 z-30 bg-obsidian/90 backdrop-blur-md border-b border-slateborder px-4 sm:px-6 py-3">
+        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <!-- Логотип та назва -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cybercyan/20 to-cyberemerald/20 border border-cybercyan/40 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5 text-cybercyan" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">HPC AI Load Balancer</h1>
+                        <span id="statusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse-fast"></span>
+                            LIVE TELEMETRY
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400">Динамічна ШІ-оркестрація потоків та ядер CPU у реальному часі</p>
+                </div>
+            </div>
+
+            <!-- Перемикач середовищ виконання (Runtime Selector) -->
+            <div class="flex flex-wrap items-center gap-1.5 bg-slatepanel p-1.5 rounded-xl border border-slateborder">
+                <button onclick="selectRuntime('python')" id="btn-runtime-python"
+                    class="runtime-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5 bg-cybercyan/20 text-cybercyan border border-cybercyan/50">
+                    <span class="w-2 h-2 rounded-full bg-cybercyan"></span>
+                    Python (asyncio + ProcessPool)
+                </button>
+                <button onclick="selectRuntime('kotlin')" id="btn-runtime-kotlin"
+                    class="runtime-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent">
+                    <span class="w-2 h-2 rounded-full bg-cyberviolet"></span>
+                    Kotlin (Coroutines + Channel)
+                </button>
+                <button onclick="selectRuntime('julia')" id="btn-runtime-julia"
+                    class="runtime-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent">
+                    <span class="w-2 h-2 rounded-full bg-cyberemerald"></span>
+                    Julia (Threads.@spawn)
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Основний контейнер дашборду -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+        <!-- Панель керування режимами та генерацією навантаження -->
+        <section class="bg-slatepanel/90 border border-slateborder rounded-2xl p-4 shadow-xl">
+            <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                
+                <!-- Перемикач режиму балансування -->
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <span class="text-xs font-mono uppercase tracking-wider text-slate-400">Алгоритм розподілу:</span>
+                    <div class="inline-flex rounded-xl bg-obsidian p-1 border border-slateborder">
+                        <button onclick="setMode('static')" id="btn-mode-static"
+                            class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-white">
+                            Звичайний режим (Static Round-Robin)
+                        </button>
+                        <button onclick="setMode('ai')" id="btn-mode-ai"
+                            class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 glow-emerald">
+                            ШІ-балансування (EMA + Q-Optimizer)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Кнопки дій та симуляції -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button onclick="triggerBurstSpike()" id="btn-burst"
+                        class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 transition-all active:scale-95 flex items-center gap-2 glow-amber">
+                        <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                        Сплеск навантаження (Burst Spike)
+                    </button>
+
+                    <button onclick="toggleSimulation()" id="btn-toggle-sim"
+                        class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 transition-all active:scale-95 flex items-center gap-1.5">
+                        <span id="toggleIcon">⏸</span>
+                        <span id="toggleText">Пауза</span>
+                    </button>
+
+                    <button onclick="resetSimulation()"
+                        class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 border border-slate-700 transition-all active:scale-95">
+                        Скинути
+                    </button>
+                </div>
+            </div>
+
+            <!-- Слайдер інтенсивності вхідного потоку задач -->
+            <div class="mt-4 pt-3 border-t border-slateborder/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-3 flex-1">
+                    <label for="arrivalSlider" class="text-xs font-mono text-slate-400 whitespace-nowrap">
+                        Вхідний потік задач (λ):
+                    </label>
+                    <input id="arrivalSlider" type="range" min="15" max="140" value="55" oninput="updateArrivalRate(this.value)"
+                        class="w-full max-w-xs accent-cybercyan cursor-pointer h-1.5 bg-slate-800 rounded-lg">
+                    <span id="arrivalValue" class="text-xs font-mono font-bold text-cybercyan bg-cybercyan/10 px-2.5 py-0.5 rounded-md border border-cybercyan/30">
+                        55 задач/с
+                    </span>
+                </div>
+                <div id="runtimeSpecBanner" class="text-xs font-mono text-slate-400 flex items-center gap-2">
+                    <span class="text-cybercyan">●</span>
+                    <span>GIL Bypass: ProcessPoolExecutor + asyncio Queue Telemetry</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- KPI Картки телеметрії -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- Пропускна здатність -->
+            <div class="bg-slatepanel/90 border border-slateborder rounded-2xl p-4 relative overflow-hidden">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-mono uppercase tracking-wider text-slate-400">Пропускна здатність</span>
+                    <span class="text-xs font-mono text-cybercyan bg-cybercyan/10 px-2 py-0.5 rounded">THROUGHPUT</span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpi-throughput" class="text-2xl sm:text-3xl font-mono font-bold text-white">0.0</span>
+                    <span class="text-xs font-mono text-slate-400">задач/сек</span>
+                </div>
+                <div class="mt-2 text-xs font-mono flex items-center justify-between text-slate-400">
+                    <span>Черга очікування:</span>
+                    <span id="kpi-queue" class="text-slate-200 font-semibold">0 задач</span>
+                </div>
+            </div>
+
+            <!-- Середня затримка -->
+            <div class="bg-slatepanel/90 border border-slateborder rounded-2xl p-4 relative overflow-hidden">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-mono uppercase tracking-wider text-slate-400">Середня затримка (p95)</span>
+                    <span class="text-xs font-mono text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded">LATENCY</span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpi-latency" class="text-2xl sm:text-3xl font-mono font-bold text-white">0.0</span>
+                    <span class="text-xs font-mono text-slate-400">мс</span>
+                </div>
+                <div class="mt-2 text-xs font-mono flex items-center justify-between text-slate-400">
+                    <span>SLA ціль (&lt; 45 мс):</span>
+                    <span id="kpi-sla" class="text-emerald-400 font-semibold">OK</span>
+                </div>
+            </div>
+
+            <!-- Активні воркери / потоки -->
+            <div class="bg-slatepanel/90 border border-slateborder rounded-2xl p-4 relative overflow-hidden">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-mono uppercase tracking-wider text-slate-400">Активні воркери / потоки</span>
+                    <span class="text-xs font-mono text-violet-400 bg-violet-400/10 px-2 py-0.5 rounded">CONCURRENCY</span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpi-workers" class="text-2xl sm:text-3xl font-mono font-bold text-white">4</span>
+                    <span class="text-xs font-mono text-slate-400">/ 8 ядер CPU</span>
+                </div>
+                <div class="mt-2 text-xs font-mono flex items-center justify-between text-slate-400">
+                    <span>Розмір батчу (Batch):</span>
+                    <span id="kpi-batch" class="text-cybercyan font-semibold">1 задача</span>
+                </div>
+            </div>
+
+            <!-- Рішення ШІ-агента -->
+            <div class="bg-slatepanel/90 border border-slateborder rounded-2xl p-4 relative overflow-hidden">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-mono uppercase tracking-wider text-slate-400">ШІ-Агент (Policy Action)</span>
+                    <span class="text-xs font-mono text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded">AI ENGINE</span>
+                </div>
+                <div class="mt-2 flex items-center gap-2">
+                    <span id="kpi-ai-action" class="text-lg sm:text-xl font-mono font-bold text-emerald-400">OPTIMAL_HOLD</span>
+                </div>
+                <div class="mt-2 text-xs font-mono flex items-center justify-between text-slate-400">
+                    <span>Температура CPU / Тротлінг:</span>
+                    <span id="kpi-temp" class="text-slate-200 font-semibold">54°C (0%)</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Основна робоча зона: Графік ядер CPU + Історія навантаження та ШІ-рішень -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            
+            <!-- Ліва колонка: Завантаження 8 ядер процесора в реальному часі -->
+            <div class="lg:col-span-7 bg-slatepanel/90 border border-slateborder rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                    <div>
+                        <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                            <span>Завантаження ядер процесора (8 vCPU Cores)</span>
+                            <span id="coreAvgBadge" class="text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-cyan-300 border border-slate-700">
+                                AVG: 0%
+                            </span>
+                        </h2>
+                        <p class="text-xs text-slate-400 mt-0.5">Миттєва телеметрія утилізації, теплового запасу та дисбалансу ядер</p>
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-400"></span>Норма</span>
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span>Високе</span>
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>Тротлінг</span>
+                    </div>
+                </div>
+
+                <!-- Canvas для візуалізації 8 ядер + спарклайну історії -->
+                <div class="relative w-full h-64 sm:h-72 bg-obsidian/90 rounded-xl border border-slateborder/80 p-2">
+                    <canvas id="cpuCanvas" class="w-full h-full block"></canvas>
+                </div>
+
+                <!-- Нижня панель індикаторів по кожному ядру -->
+                <div id="coreMiniGrid" class="grid grid-cols-4 sm:grid-cols-8 gap-2 mt-3">
+                    <!-- Генерується динамічно через JS -->
+                </div>
+            </div>
+
+            <!-- Права колонка: Телеметрія прогнозування ШІ (EMA vs Реальне навантаження) -->
+            <div class="lg:col-span-5 bg-slatepanel/90 border border-slateborder rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h2 class="text-sm sm:text-base font-bold text-white">Предиктивна модель ШІ (EMA + Q-Value)</h2>
+                            <p class="text-xs text-slate-400 mt-0.5">Прогноз черги vs фактична утилізація кластера</p>
+                        </div>
+                        <span id="imbalanceMetric" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-obsidian border border-slateborder text-slate-300">
+                            Дисбаланс: 0.0%
+                        </span>
+                    </div>
+
+                    <!-- Canvas для графіка часового ряду -->
+                    <div class="relative w-full h-48 sm:h-52 bg-obsidian/90 rounded-xl border border-slateborder/80 p-2">
+                        <canvas id="historyCanvas" class="w-full h-full block"></canvas>
+                    </div>
+                </div>
+
+                <!-- Пояснення поточної стратегії ШІ-агента -->
+                <div class="mt-4 bg-obsidian/80 border border-slateborder rounded-xl p-3.5 space-y-2">
+                    <div class="flex items-center justify-between text-xs font-mono">
+                        <span class="text-slate-400">Стан внутрішньої моделі ШІ:</span>
+                        <span id="aiConfidence" class="text-emerald-400 font-semibold">Впевненість: 96.4%</span>
+                    </div>
+                    <p id="aiExplanation" class="text-xs text-slate-300 leading-relaxed">
+                        ШІ-агент аналізує експоненційне ковзне середнє (EMA) довжини черги та затримки p95, динамічно змінюючи кількість активних воркерів та розмір пакету (batch size).
+                    </p>
+                    <div class="grid grid-cols-3 gap-2 pt-1 text-center font-mono text-[11px]">
+                        <div class="bg-slatepanel rounded-lg p-1.5 border border-slateborder/60">
+                            <div class="text-slate-400">EMA Черги</div>
+                            <div id="stat-ema" class="text-cyan-300 font-bold mt-0.5">0.0</div>
+                        </div>
+                        <div class="bg-slatepanel rounded-lg p-1.5 border border-slateborder/60">
+                            <div class="text-slate-400">Перемикання</div>
+                            <div id="stat-switches" class="text-violet-300 font-bold mt-0.5">0</div>
+                        </div>
+                        <div class="bg-slatepanel rounded-lg p-1.5 border border-slateborder/60">
+                            <div class="text-slate-400">Ефективність</div>
+                            <div id="stat-efficiency" class="text-emerald-300 font-bold mt-0.5">98%</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Живий термінал логів виконання потоків -->
+        <section class="bg-slatepanel/95 border border-slateborder rounded-2xl overflow-hidden shadow-2xl">
+            <div class="px-4 py-2.5 bg-obsidian border-b border-slateborder flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-full bg-rose-500/80"></span>
+                        <span class="w-3 h-3 rounded-full bg-amber-500/80"></span>
+                        <span class="w-3 h-3 rounded-full bg-emerald-500/80"></span>
+                    </div>
+                    <span class="text-xs font-mono font-semibold text-slate-300 ml-2">
+                        hpc-ai-telemetry-stream — <span id="terminalRuntimeTitle" class="text-cybercyan">python3.12 --asyncio-processpool</span>
+                    </span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="logCounter" class="text-[11px] font-mono text-slate-500">0 подій</span>
+                    <button onclick="clearLogs()" class="text-[11px] font-mono px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                        Очистити термінал
+                    </button>
+                </div>
+            </div>
+
+            <!-- Контейнер логів -->
+            <div id="terminalLogs" class="p-4 h-64 overflow-y-auto font-mono text-xs space-y-1.5 bg-[#05080f] leading-relaxed">
+                <!-- Рядки логів додаються динамічно -->
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        /**
+         * ============================================================================
+         * HPC PARALLEL AI LOAD BALANCER SIMULATOR ENGINE
+         * Моделює реальну поведінку багатопотокових систем (Python, Kotlin, Julia)
+         * та роботу ШІ-оптимізатора (EMA + Q-Learning Policy) у реальному часі.
+         * ============================================================================
+         */
+
+        const NUM_CORES = 8;
+
+        // Конфігурація характеристик кожного середовища виконання
+        const RUNTIME_PROFILES = {
+            python: {
+                id: 'python',
+                label: 'Python (asyncio + ProcessPool)',
+                cmd: 'python3.12 hpc_ai_orchestrator.py --workers=dynamic --bypass-gil',
+                banner: 'GIL Bypass: ProcessPoolExecutor + asyncio Queue Telemetry (IPC Serialization)',
+                accentColor: '#06b6d4',
+                baseOverheadMs: 8.5,      // Накладні витрати IPC/pickle між процесами
+                throughputFactor: 0.92,   // Продуктивність одного ядра
+                scaleLatencyTicks: 2,     // Час на форк нового процесу
+                workerLabel: 'ProcessWorker',
+                colorClass: 'text-cyan-400'
+            },
+            kotlin: {
+                id: 'kotlin',
+                label: 'Kotlin (Coroutines + Channel)',
+                cmd: 'java -XX:+UseZGC -jar kotlin-hpc-balancer.jar --dispatcher=Default',
+                banner: 'JVM Virtual/Carrier Threads: Dispatchers.Default + Buffered Channel Backpressure',
+                accentColor: '#8b5cf6',
+                baseOverheadMs: 3.2,      // Легковагові корутини на спільній пам'яті JVM
+                throughputFactor: 1.15,
+                scaleLatencyTicks: 1,
+                workerLabel: 'CoroutineDispatcher',
+                colorClass: 'text-violet-400'
+            },
+            julia: {
+                id: 'julia',
+                label: 'Julia (Threads.@spawn)',
+                cmd: 'julia --threads=8 --optimize=3 hpc_ai_scheduler.jl --numa-aware',
+                banner: 'Native LLVM + Work-Stealing Scheduler: Threads.@spawn + SIMD Vectorization',
+                accentColor: '#10b981',
+                baseOverheadMs: 1.1,      // Мінімальний оверхед нативного LLVM потоку
+                throughputFactor: 1.42,   // Максимальна швидкість числових обчислень
+                scaleLatencyTicks: 1,
+                workerLabel: 'JuliaTask@Thread',
+                colorClass: 'text-emerald-400'
+            }
+        };
+
+        // Стан симуляції
+        const state = {
+            runtime: 'python',
+            mode: 'ai',                 // 'static' або 'ai'
+            running: true,
+            tick: 0,
+            arrivalRate: 55,            // Вхідних задач/сек
+            burstRemainingTicks: 0,     // Залишок тіків сплеску навантаження
+            queueSize: 12,
+            emaQueue: 12.0,
+            emaLatency: 14.0,
+            activeWorkers: 4,
+            batchSize: 1,
+            coreLoads: new Array(NUM_CORES).fill(18),
+            coreTemps: new Array(NUM_CORES).fill(48),
+            throttledCores: new Array(NUM_CORES).fill(false),
+            throughput: 52.0,
+            latencyMs: 14.2,
+            aiAction: 'OPTIMAL_HOLD',
+            aiConfidence: 96.4,
+            contextSwitches: 0,
+            logCount: 0,
+            history: {
+                avgLoad: new Array(45).fill(20),
+                emaPredicted: new Array(45).fill(22),
+                latency: new Array(45).fill(14)
+            }
+        };
+
+        // DOM-елементи
+        const cpuCanvas = document.getElementById('cpuCanvas');
+        const cpuCtx = cpuCanvas.getContext('2d');
+        const historyCanvas = document.getElementById('historyCanvas');
+        const historyCtx = historyCanvas.getContext('2d');
+        const terminalLogs = document.getElementById('terminalLogs');
+
+        // Ініціалізація міні-карток ядер CPU
+        function initCoreMiniGrid() {
+            const grid = document.getElementById('coreMiniGrid');
+            grid.innerHTML = '';
+            for (let i = 0; i < NUM_CORES; i++) {
+                const card = document.createElement('div');
+                card.id = `core-card-${i}`;
+                card.className = 'bg-obsidian/90 border border-slateborder/80 rounded-lg px-2 py-1.5 text-center font-mono transition-colors';
+                card.innerHTML = `
+                    <div class="text-[10px] text-slate-400">CPU #${i}</div>
+                    <div id="core-val-${i}" class="text-xs font-bold text-emerald-400 mt-0.5">0%</div>
+                `;
+                grid.appendChild(card);
+            }
+        }
+
+        // Адаптивне налаштування роздільної здатності Canvas (HiDPI / Retina)
+        function resizeCanvases() {
+            [cpuCanvas, historyCanvas].forEach(canvas => {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = Math.max(100, (rect.width - 16) * dpr);
+                canvas.height = Math.max(100, (rect.height - 16) * dpr);
+                const ctx = canvas.getContext('2d');
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            });
+            renderCpuChart();
+            renderHistoryChart();
+        }
+
+        // Вибір середовища виконання (Python / Kotlin / Julia)
+        function selectRuntime(rtKey) {
+            state.runtime = rtKey;
+            const profile = RUNTIME_PROFILES[rtKey];
+
+            // Оновлення стилів вкладок
+            document.querySelectorAll('.runtime-btn').forEach(btn => {
+                btn.className = 'runtime-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent';
+            });
+            const activeBtn = document.getElementById(`btn-runtime-${rtKey}`);
+            if (rtKey === 'python') {
+                activeBtn.className = 'runtime-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5 bg-cybercyan/20 text-cybercyan border border-cybercyan/50';
+            } else if (rtKey === 'kotlin') {
+                activeBtn.className = 'runtime-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5 bg-cyberviolet/20 text-cyberviolet border border-cyberviolet/50';
+            } else {
+                activeBtn.className = 'runtime-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5 bg-cyberemerald/20 text-cyberemerald border border-cyberemerald/50';
+            }
+
+            document.getElementById('runtimeSpecBanner').innerHTML = `
+                <span style="color:${profile.accentColor}">●</span>
+                <span>${profile.banner}</span>
+            `;
+            document.getElementById('terminalRuntimeTitle').textContent = profile.cmd;
+
+            appendLog('SYSTEM', `Перемикання кластера на середовище ${profile.label}. Ініціалізація телеметрії потоків...`, 'text-cyan-300');
+        }
+
+        // Перемикання між Звичайним режимом та ШІ-балансуванням
+        function setMode(newMode) {
+            state.mode = newMode;
+            const btnStatic = document.getElementById('btn-mode-static');
+            const btnAi = document.getElementById('btn-mode-ai');
+
+            if (newMode === 'static') {
+                btnStatic.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-amber-500/20 text-amber-300 border border-amber-500/40 glow-amber';
+                btnAi.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-white';
+                state.batchSize = 1;
+                appendLog('MODE', 'Активовано ЗВИЧАЙНИЙ РЕЖИМ (Static Round-Robin, фіксовані 4 воркери, без ШІ-адаптації).', 'text-amber-300');
+            } else {
+                btnAi.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 glow-emerald';
+                btnStatic.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-white';
+                appendLog('AI-AGENT', 'Активовано ШІ-БАЛАНСУВАННЯ (EMA-предиктор черги + Q-Policy масштабування та батчингу).', 'text-emerald-300');
+            }
+        }
+
+        // Генерація сплеску навантаження (Burst Spike)
+        function triggerBurstSpike() {
+            state.burstRemainingTicks = 12;
+            state.queueSize += 145;
+            appendLog('BURST', '⚠️ Виявлено раптовий сплеск вхідного трафіку (+145 важких тензорних задач у черзі)!', 'text-amber-400');
+        }
+
+        // Зміна інтенсивності вхідного потоку
+        function updateArrivalRate(val) {
+            state.arrivalRate = parseInt(val, 10);
+            document.getElementById('arrivalValue').textContent = `${state.arrivalRate} задач/с`;
+        }
+
+        // Пауза / Продовження
+        function toggleSimulation() {
+            state.running = !state.running;
+            const icon = document.getElementById('toggleIcon');
+            const text = document.getElementById('toggleText');
+            const badge = document.getElementById('statusBadge');
+
+            if (state.running) {
+                icon.textContent = '⏸';
+                text.textContent = 'Пауза';
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse-fast"></span> LIVE TELEMETRY`;
+                badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+            } else {
+                icon.textContent = '▶';
+                text.textContent = 'Продовжити';
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> PAUSED`;
+                badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30';
+            }
+        }
+
+        // Скидання симуляції
+        function resetSimulation() {
+            state.tick = 0;
+            state.queueSize = 10;
+            state.emaQueue = 10;
+            state.activeWorkers = 4;
+            state.batchSize = 1;
+            state.burstRemainingTicks = 0;
+            state.coreLoads.fill(15);
+            state.coreTemps.fill(46);
+            state.throttledCores.fill(false);
+            state.contextSwitches = 0;
+            state.history.avgLoad.fill(15);
+            state.history.emaPredicted.fill(16);
+            state.history.latency.fill(12);
+            clearLogs();
+            appendLog('SYSTEM', 'Телеметрію та стан воркерів скинуто до початкових значень.', 'text-slate-300');
+            updateUI();
+            renderCpuChart();
+            renderHistoryChart();
+        }
+
+        // Додавання запису в термінал логів
+        function appendLog(tag, message, colorClass = 'text-slate-300') {
+            state.logCount++;
+            document.getElementById('logCounter').textContent = `${state.logCount} подій`;
+
+            const now = new Date();
+            const ts = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
+            const profile = RUNTIME_PROFILES[state.runtime];
+
+            const row = document.createElement('div');
+            row.className = 'flex items-start gap-2 border-b border-slate-900/80 pb-1';
+            row.innerHTML = `
+                <span class="text-slate-500 shrink-0">[${ts}]</span>
+                <span class="px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 text-[10px] font-bold ${profile.colorClass} shrink-0 uppercase">${state.runtime}</span>
+                <span class="font-semibold ${colorClass} shrink-0">[${tag}]</span>
+                <span class="text-slate-200 break-words">${message}</span>
+            `;
+
+            terminalLogs.appendChild(row);
+            // Обмежуємо буфер до 85 останніх записів для стабільної швидкодії
+            while (terminalLogs.children.length > 85) {
+                terminalLogs.removeChild(terminalLogs.firstChild);
+            }
+            terminalLogs.scrollTop = terminalLogs.scrollHeight;
+        }
+
+        function clearLogs() {
+            terminalLogs.innerHTML = '';
+            state.logCount = 0;
+            document.getElementById('logCounter').textContent = '0 подій';
+        }
+
+        /**
+         * Основний крок математичної симуляції (викликається кожні 450 мс)
+         */
+        function simulationStep() {
+            if (!state.running) return;
+            state.tick++;
+
+            const profile = RUNTIME_PROFILES[state.runtime];
+
+            // 1. Генерація нових задач із врахуванням сплеску (Burst) та стохастичного шуму
+            let currentArrival = state.arrivalRate;
+            if (state.burstRemainingTicks > 0) {
+                currentArrival += 135;
+                state.burstRemainingTicks--;
+            }
+            const jitter = (Math.random() - 0.45) * 14;
+            const incomingTasks = Math.max(2, Math.round((currentArrival + jitter) * 0.45));
+            state.queueSize += incomingTasks;
+
+            // 2. Оновлення експоненційного ковзного середнього (EMA) для ШІ-предиктора
+            const alpha = 0.35;
+            state.emaQueue = alpha * state.queueSize + (1 - alpha) * state.emaQueue;
+
+            // 3. Прийняття рішення балансувальником (Звичайний режим vs ШІ-агент)
+            let prevWorkers = state.activeWorkers;
+            let prevBatch = state.batchSize;
+
+            if (state.mode === 'static') {
+                // У звичайному режимі кількість воркерів жорстко зафіксована на 4, батчинг вимкнений
+                state.activeWorkers = 4;
+                state.batchSize = 1;
+                state.aiAction = 'STATIC_FIXED (4W)';
+                state.aiConfidence = 0.0;
+            } else {
+                // ШІ-агент оцінює навантаження на 1 воркер та температуру ядер
+                const avgTemp = state.coreTemps.reduce((a, b) => a + b, 0) / NUM_CORES;
+                const loadPerWorker = state.emaQueue / Math.max(1, state.activeWorkers);
+
+                if (avgTemp > 84) {
+                    // Захист від теплового тротлінгу
+                    state.activeWorkers = Math.max(3, state.activeWorkers - 1);
+                    state.batchSize = Math.min(8, state.batchSize + 1);
+                    state.aiAction = 'THERMAL_THROTTLE_GUARD';
+                } else if (loadPerWorker > 14 && state.activeWorkers < NUM_CORES) {
+                    // Масштабування вгору при зростанні прогнозованої черги
+                    const step = state.emaQueue > 90 ? 2 : 1;
+                    state.activeWorkers = Math.min(NUM_CORES, state.activeWorkers + step);
+                    state.batchSize = state.emaQueue > 75 ? 4 : 2;
+                    state.aiAction = 'SCALE_UP_WORKERS';
+                } else if (loadPerWorker < 4.5 && state.activeWorkers > 2 && state.queueSize < 15) {
+                    // Енергоощадне зменшення кількості воркерів при простої
+                    state.activeWorkers = Math.max(2, state.activeWorkers - 1);
+                    state.batchSize = 1;
+                    state.aiAction = 'SCALE_DOWN_IDLE';
+                } else {
+                    // Динамічне підлаштування розміру пакету (vectorized batching)
+                    state.batchSize = state.emaQueue > 45 ? 4 : (state.emaQueue > 20 ? 2 : 1);
+                    state.aiAction = 'REBALANCE_OPTIMAL';
+                }
+                state.aiConfidence = Math.min(99.4, 91.5 + Math.random() * 7.2);
+            }
+
+            if (prevWorkers !== state.activeWorkers || prevBatch !== state.batchSize) {
+                state.contextSwitches++;
+            }
+
+            // 4. Обробка задач ядрами CPU та розрахунок дисбалансу
+            const batchEfficiency = 1 + (state.batchSize - 1) * 0.14; // Батчинг знижує накладні витрати
+            const capacityPerWorker = 11.5 * profile.throughputFactor * batchEfficiency;
+            const totalCapacity = Math.round(state.activeWorkers * capacityPerWorker * 0.45);
+            const processed = Math.min(state.queueSize, totalCapacity);
+            state.queueSize = Math.max(0, state.queueSize - processed);
+
+            // Пропускна здатність (задач/сек)
+            state.throughput = +(processed / 0.45).toFixed(1);
+
+            // 5. Розрахунок утилізації кожного з 8 ядер CPU
+            for (let i = 0; i < NUM_CORES; i++) {
+                let targetLoad = 0;
+
+                if (state.mode === 'static') {
+                    // У статичному режимі навантажені лише перші 4 ядра, виникає перекіс (skew)
+                    if (i < 4) {
+                        const skew = (i === 0 || i === 1) ? 1.28 : 0.92;
+                        targetLoad = Math.min(100, (28 + (state.queueSize * 0.85)) * skew + (Math.random() * 10 - 5));
+                    } else {
+                        // Решта 4 ядра майже простоюють (невикористаний ресурс)
+                        targetLoad = 3 + Math.random() * 5;
+                    }
+                } else {
+                    // У режимі ШІ-балансування навантаження рівномірно розподіляється по активних воркерах
+                    // із легким зсувом на "найхолодніші" ядра (Thermal-Aware Scheduling)
+                    if (i < state.activeWorkers) {
+                        const thermalFactor = state.coreTemps[i] > 76 ? 0.85 : 1.04;
+                        const baseUtil = Math.min(94, (24 + (state.queueSize / state.activeWorkers) * 2.2) * thermalFactor);
+                        targetLoad = Math.max(12, Math.min(98, baseUtil + (Math.random() * 6 - 3)));
+                    } else {
+                        targetLoad = 2 + Math.random() * 4;
+                    }
+                }
+
+                // Плавна інерція зміни завантаження ядра
+                state.coreLoads[i] = +(state.coreLoads[i] * 0.45 + targetLoad * 0.55).toFixed(1);
+
+                // Теплова модель ядра та тротлінг
+                const targetTemp = 40 + (state.coreLoads[i] * 0.48);
+                state.coreTemps[i] = +(state.coreTemps[i] * 0.75 + targetTemp * 0.25).toFixed(1);
+                state.throttledCores[i] = state.coreTemps[i] > 83;
+            }
+
+            // 6. Розрахунок затримки p95 (Latency)
+            const queuePenalty = (state.queueSize / Math.max(1, state.activeWorkers)) * (state.mode === 'static' ? 2.4 : 1.15);
+            const throttlePenalty = state.throttledCores.filter(Boolean).length * 4.5;
+            state.latencyMs = +(profile.baseOverheadMs + queuePenalty + throttlePenalty + Math.random() * 2.1).toFixed(1);
+            state.emaLatency = +(0.3 * state.latencyMs + 0.7 * state.emaLatency).toFixed(1);
+
+            // 7. Оновлення буферів історії для графіка
+            const avgCoreLoad = state.coreLoads.reduce((a, b) => a + b, 0) / NUM_CORES;
+            const predictedLoad = Math.min(100, (state.emaQueue / 1.4) + (state.activeWorkers * 5.5));
+
+            state.history.avgLoad.push(avgCoreLoad);
+            state.history.avgLoad.shift();
+            state.history.emaPredicted.push(predictedLoad);
+            state.history.emaPredicted.shift();
+            state.history.latency.push(Math.min(100, state.latencyMs));
+            state.history.latency.shift();
+
+            // 8. Генерація живих логів виконання потоків
+            emitRuntimeTelemetryLog(prevWorkers, prevBatch);
+
+            // 9. Оновлення DOM та графіків
+            updateUI();
+            renderCpuChart();
+            renderHistoryChart();
+        }
+
+        // Генерація реалістичних логів для Python, Kotlin та Julia
+        function emitRuntimeTelemetryLog(prevWorkers, prevBatch) {
+            const rt = state.runtime;
+            const q = state.queueSize;
+            const w = state.activeWorkers;
+            const b = state.batchSize;
+            const lat = state.latencyMs;
+
+            // Логуємо значущі зміни стану ШІ або періодичну телеметрію кожні 2 тіки
+            if (state.mode === 'ai' && prevWorkers !== w) {
+                if (rt === 'python') {
+                    const actionText = w > prevWorkers ? `fork() нових процесів: ${prevWorkers} → ${w}` : `terminate() простоюючих процесів: ${prevWorkers} → ${w}`;
+                    appendLog('AI-SCALER', `ProcessPoolExecutor ${actionText} | EMA_Queue=${state.emaQueue.toFixed(1)} | Batch=${b}`, 'text-emerald-400');
+                } else if (rt === 'kotlin') {
+                    appendLog('AI-DISPATCHER', `Dispatchers.Default.limitedParallelism(${w}) оновлено | Channel.capacity адаптовано під backpressure (q=${q})`, 'text-emerald-400');
+                } else {
+                    appendLog('AI-SCHEDULER', `Threads.@spawn динамічний пул: ${prevWorkers} → ${w} потоків | SIMD batch=${b} | NUMA-баланс оптимізовано`, 'text-emerald-400');
+                }
+                return;
+            }
+
+            if (state.tick % 2 === 0) {
+                if (rt === 'python') {
+                    if (state.mode === 'static' && q > 40) {
+                        appendLog('GIL-BOTTLENECK', `Черга IPC переповнена (q=${q}), воркери [0..3] завантажені на 95%, ядра [4..7] простоюють! Latency=${lat}ms`, 'text-rose-400');
+                    } else {
+                        appendLog('ASYNC-LOOP', `EventLoop диспетчеризував ${b} задач/пакет у ProcessWorker-#${state.tick % w} | Черга=${q} | p95=${lat}ms`, 'text-cyan-300');
+                    }
+                } else if (rt === 'kotlin') {
+                    if (state.mode === 'static' && q > 40) {
+                        appendLog('BACKPRESSURE', `Channel buffer saturation (q=${q})! Корутини блокуються на send(), дисбаланс ядер CPU. p95=${lat}ms`, 'text-rose-400');
+                    } else {
+                        appendLog('COROUTINE', `Flow.buffer(UNLIMITED) → Worker-${state.tick % w} обробив chunk(size=${b}) без блокування потоку | p95=${lat}ms`, 'text-violet-300');
+                    }
+                } else {
+                    if (state.mode === 'static' && q > 40) {
+                        appendLog('THREAD-SKEW', `Статичний розподіл на 4 потоки: високе навантаження (q=${q}), вільні ядра не задіяні. Latency=${lat}ms`, 'text-rose-400');
+                    } else {
+                        appendLog('WORK-STEAL', `@spawn Task увімкнув @simd векторне ядро на ThreadId=${(state.tick % w) + 1} | Черга=${q} | Latency=${lat}ms`, 'text-emerald-300');
+                    }
+                }
+            }
+        }
+
+        // Оновлення текстових KPI та індикаторів інтерфейсу
+        function updateUI() {
+            document.getElementById('kpi-throughput').textContent = state.throughput.toFixed(1);
+            document.getElementById('kpi-queue').textContent = `${state.queueSize} задач`;
+
+            const latEl = document.getElementById('kpi-latency');
+            latEl.textContent = state.latencyMs.toFixed(1);
+            latEl.className = `text-2xl sm:text-3xl font-mono font-bold ${state.latencyMs > 45 ? 'text-rose-400' : (state.latencyMs > 28 ? 'text-amber-300' : 'text-white')}`;
+
+            const slaEl = document.getElementById('kpi-sla');
+            if (state.latencyMs <= 45) {
+                slaEl.textContent = 'OK (В МЕЖАХ SLA)';
+                slaEl.className = 'text-emerald-400 font-semibold';
+            } else {
+                slaEl.textContent = 'ПОРУШЕННЯ SLA';
+                slaEl.className = 'text-rose-400 font-semibold';
+            }
+
+            document.getElementById('kpi-workers').textContent = state.activeWorkers;
+            document.getElementById('kpi-batch').textContent = `${state.batchSize} ${state.batchSize === 1 ? 'задача' : 'задачі'}`;
+
+            const aiActionEl = document.getElementById('kpi-ai-action');
+            aiActionEl.textContent = state.aiAction;
+            aiActionEl.className = `text-base sm:text-lg font-mono font-bold ${
+                state.mode === 'static' ? 'text-amber-400' :
+                state.aiAction.includes('THROTTLE') ? 'text-rose-400' :
+                state.aiAction.includes('SCALE_UP') ? 'text-cyan-400' : 'text-emerald-400'
+            }`;
+
+            const maxTemp = Math.max(...state.coreTemps).toFixed(0);
+            const throttledCount = state.throttledCores.filter(Boolean).length;
+            const throttlePct = Math.round((throttledCount / NUM_CORES) * 100);
+            const tempEl = document.getElementById('kpi-temp');
+            tempEl.textContent = `${maxTemp}°C (${throttlePct}%)`;
+            tempEl.className = `font-semibold ${throttledCount > 0 ? 'text-rose-400' : 'text-slate-200'}`;
+
+            // Середнє завантаження та дисбаланс ядер
+            const avgLoad = state.coreLoads.reduce((a, b) => a + b, 0) / NUM_CORES;
+            document.getElementById('coreAvgBadge').textContent = `AVG: ${avgLoad.toFixed(1)}%`;
+
+            const maxLoad = Math.max(...state.coreLoads);
+            const minLoad = Math.min(...state.coreLoads);
+            const imbalance = (maxLoad - minLoad).toFixed(1);
+            const imbEl = document.getElementById('imbalanceMetric');
+            imbEl.textContent = `Дисбаланс ядер: ${imbalance}%`;
+            imbEl.className = `text-xs font-mono px-2.5 py-1 rounded-lg bg-obsidian border ${
+                imbalance > 45 ? 'border-amber-500/50 text-amber-300' : 'border-emerald-500/40 text-emerald-300'
+            }`;
+
+            // Внутрішня статистика ШІ
+            document.getElementById('aiConfidence').textContent = state.mode === 'ai'
+                ? `Впевненість ШІ: ${state.aiConfidence.toFixed(1)}%`
+                : 'ШІ-агент вимкнено (Static)';
+            document.getElementById('stat-ema').textContent = state.emaQueue.toFixed(1);
+            document.getElementById('stat-switches').textContent = state.contextSwitches;
+            const efficiency = Math.max(42, Math.min(99, Math.round(100 - (imbalance * 0.45) - (throttlePct * 0.4))));
+            document.getElementById('stat-efficiency').textContent = `${efficiency}%`;
+
+            // Оновлення міні-карток кожного ядра
+            for (let i = 0; i < NUM_CORES; i++) {
+                const val = state.coreLoads[i];
+                const valEl = document.getElementById(`core-val-${i}`);
+                const cardEl = document.getElementById(`core-card-${i}`);
+                valEl.textContent = `${val.toFixed(0)}%`;
+
+                if (state.throttledCores[i] || val > 85) {
+                    valEl.className = 'text-xs font-bold text-rose-400 mt-0.5';
+                    cardEl.className = 'bg-rose-950/30 border border-rose-500/50 rounded-lg px-2 py-1.5 text-center font-mono';
+                } else if (val > 60) {
+                    valEl.className = 'text-xs font-bold text-amber-300 mt-0.5';
+                    cardEl.className = 'bg-amber-950/20 border border-amber-500/40 rounded-lg px-2 py-1.5 text-center font-mono';
+                } else if (val > 12) {
+                    valEl.className = 'text-xs font-bold text-emerald-400 mt-0.5';
+                    cardEl.className = 'bg-obsidian/90 border border-emerald-500/30 rounded-lg px-2 py-1.5 text-center font-mono';
+                } else {
+                    valEl.className = 'text-xs font-bold text-slate-500 mt-0.5';
+                    cardEl.className = 'bg-obsidian/60 border border-slateborder/60 rounded-lg px-2 py-1.5 text-center font-mono';
+                }
+            }
+        }
+
+        /**
+         * Відмальовування стовпчикового графіка завантаження 8 ядер CPU на Canvas
+         */
+        function renderCpuChart() {
+            const rect = cpuCanvas.parentElement.getBoundingClientRect();
+            const width = rect.width - 16;
+            const height = rect.height - 16;
+            if (width <= 0 || height <= 0) return;
+
+            cpuCtx.clearRect(0, 0, width, height);
+
+            const padLeft = 36;
+            const padRight = 14;
+            const padTop = 18;
+            const padBottom = 28;
+            const chartW = width - padLeft - padRight;
+            const chartH = height - padTop - padBottom;
+
+            // Горизонтальні лінії сітки (0%, 25%, 50%, 75%, 100%)
+            cpuCtx.font = '11px "JetBrains Mono", monospace';
+            cpuCtx.textAlign = 'right';
+            cpuCtx.textBaseline = 'middle';
+
+            [0, 25, 50, 75, 100].forEach(pct => {
+                const y = padTop + chartH - (pct / 100) * chartH;
+                cpuCtx.strokeStyle = pct === 85 ? 'rgba(244, 63, 94, 0.3)' : 'rgba(30, 41, 59, 0.75)';
+                cpuCtx.lineWidth = 1;
+                cpuCtx.setLineDash(pct === 85 ? [4, 4] : []);
+                cpuCtx.beginPath();
+                cpuCtx.moveTo(padLeft, y);
+                cpuCtx.lineTo(padLeft + chartW, y);
+                cpuCtx.stroke();
+                cpuCtx.setLineDash([]);
+
+                cpuCtx.fillStyle = pct === 85 ? '#fb7185' : '#64748b';
+                cpuCtx.fillText(`${pct}%`, padLeft - 6, y);
+            });
+
+            // Стовпці для кожного з 8 ядер
+            const slotW = chartW / NUM_CORES;
+            const barW = Math.min(48, slotW * 0.62);
+
+            for (let i = 0; i < NUM_CORES; i++) {
+                const load = state.coreLoads[i];
+                const barH = Math.max(4, (load / 100) * chartH);
+                const x = padLeft + i * slotW + (slotW - barW) / 2;
+                const y = padTop + chartH - barH;
+
+                // Фонова капсула ядра
+                cpuCtx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+                roundRect(cpuCtx, x, padTop, barW, chartH, 6);
+                cpuCtx.fill();
+
+                // Градієнт заповнення в залежності від навантаження
+                const grad = cpuCtx.createLinearGradient(0, y, 0, padTop + chartH);
+                if (state.throttledCores[i] || load > 85) {
+                    grad.addColorStop(0, '#f43f5e');
+                    grad.addColorStop(1, 'rgba(244, 63, 94, 0.25)');
+                } else if (load > 60) {
+                    grad.addColorStop(0, '#f59e0b');
+                    grad.addColorStop(1, 'rgba(245, 158, 11, 0.25)');
+                } else {
+                    const primary = RUNTIME_PROFILES[state.runtime].accentColor;
+                    grad.addColorStop(0, primary);
+                    grad.addColorStop(1, 'rgba(16, 185, 129, 0.22)');
+                }
+
+                cpuCtx.fillStyle = grad;
+                roundRect(cpuCtx, x, y, barW, barH, 6);
+                cpuCtx.fill();
+
+                // Підпис значення над стовпцем
+                cpuCtx.fillStyle = '#f8fafc';
+                cpuCtx.textAlign = 'center';
+                cpuCtx.font = 'bold 11px "JetBrains Mono", monospace';
+                cpuCtx.fillText(`${Math.round(load)}%`, x + barW / 2, Math.max(padTop + 8, y - 8));
+
+                // Назва ядра знизу
+                cpuCtx.fillStyle = i < state.activeWorkers ? '#cbd5e1' : '#475569';
+                cpuCtx.font = '11px "JetBrains Mono", monospace';
+                cpuCtx.fillText(`C${i}`, x + barW / 2, padTop + chartH + 15);
+            }
+        }
+
+        /**
+         * Відмальовування графіка часового ряду: Фактичне навантаження vs ШІ-прогноз (EMA)
+         */
+        function renderHistoryChart() {
+            const rect = historyCanvas.parentElement.getBoundingClientRect();
+            const width = rect.width - 16;
+            const height = rect.height - 16;
+            if (width <= 0 || height <= 0) return;
+
+            historyCtx.clearRect(0, 0, width, height);
+
+            const padL = 32;
+            const padR = 10;
+            const padT = 22;
+            const padB = 18;
+            const w = width - padL - padR;
+            const h = height - padT - padB;
+
+            // Сітка
+            historyCtx.font = '10px "JetBrains Mono", monospace';
+            historyCtx.textAlign = 'right';
+            historyCtx.textBaseline = 'middle';
+            [0, 50, 100].forEach(v => {
+                const y = padT + h - (v / 100) * h;
+                historyCtx.strokeStyle = 'rgba(30, 41, 59, 0.7)';
+                historyCtx.beginPath();
+                historyCtx.moveTo(padL, y);
+                historyCtx.lineTo(padL + w, y);
+                historyCtx.stroke();
+                historyCtx.fillStyle = '#64748b';
+                historyCtx.fillText(`${v}`, padL - 5, y);
+            });
+
+            const len = state.history.avgLoad.length;
+            const stepX = w / (len - 1);
+
+            // Функція малювання лінії
+            function drawSeries(data, color, dashed = false, fillArea = false) {
+                historyCtx.save();
+                historyCtx.strokeStyle = color;
+                historyCtx.lineWidth = 2;
+                if (dashed) historyCtx.setLineDash([5, 4]);
+
+                historyCtx.beginPath();
+                data.forEach((val, idx) => {
+                    const x = padL + idx * stepX;
+                    const y = padT + h - (Math.min(100, Math.max(0, val)) / 100) * h;
+                    if (idx === 0) historyCtx.moveTo(x, y);
+                    else historyCtx.lineTo(x, y);
+                });
+                historyCtx.stroke();
+
+                if (fillArea) {
+                    historyCtx.lineTo(padL + (len - 1) * stepX, padT + h);
+                    historyCtx.lineTo(padL, padT + h);
+                    historyCtx.closePath();
+                    const grad = historyCtx.createLinearGradient(0, padT, 0, padT + h);
+                    grad.addColorStop(0, 'rgba(6, 182, 212, 0.22)');
+                    grad.addColorStop(1, 'rgba(6, 182, 212, 0.0)');
+                    historyCtx.fillStyle = grad;
+                    historyCtx.fill();
+                }
+                historyCtx.restore();
+            }
+
+            // Фактичне середнє завантаження CPU
+            drawSeries(state.history.avgLoad, '#06b6d4', false, true);
+            // Прогноз ШІ-агента (EMA)
+            if (state.mode === 'ai') {
+                drawSeries(state.history.emaPredicted, '#10b981', true, false);
+            }
+            // Затримка (Latency)
+            drawSeries(state.history.latency, '#f59e0b', false, false);
+
+            // Легенда зверху графіка
+            historyCtx.font = '10px "JetBrains Mono", monospace';
+            historyCtx.textAlign = 'left';
+            historyCtx.fillStyle = '#06b6d4';
+            historyCtx.fillText('— CPU Load %', padL, 10);
+            if (state.mode === 'ai') {
+                historyCtx.fillStyle = '#10b981';
+                historyCtx.fillText('-- ШІ-прогноз', padL + 88, 10);
+            }
+            historyCtx.fillStyle = '#f59e0b';
+            historyCtx.fillText('— Latency мс', padL + (state.mode === 'ai' ? 176 : 95), 10);
+        }
+
+        // Допоміжна функція для заокруглених прямокутників на Canvas
+        function roundRect(ctx, x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+        }
+
+        // Запуск системи після завантаження сторінки
+        window.onload = function () {
+            initCoreMiniGrid();
+            resizeCanvases();
+            window.addEventListener('resize', resizeCanvases);
+
+            appendLog('BOOT', 'Ініціалізація 8-ядерного віртуального HPC-кластера та ШІ-агента телеметрії...', 'text-cyan-400');
+            appendLog('AI-AGENT', 'Модель EMA + Q-Optimizer готова. Натисніть «Сплеск навантаження» або перемкніть режим для порівняння.', 'text-emerald-400');
+
+            updateUI();
+            renderCpuChart();
+            renderHistoryChart();
+
+            setInterval(simulationStep, 450);
+        };
+    </script>
+</body>
+</html>
