@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="uk" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ParallelCore Studio — Паралельні обчислення та ШІ-оптимізатор</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            ide: {
+              bg: '#090d16',
+              panel: '#0f1623',
+              card: '#151e2e',
+              border: '#1f2c44',
+              hover: '#1b263b',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #090d16;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+    /* Custom scrollbar in DevTools style */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #090d16;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #263552;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #384e78;
+    }
+    /* Code editor line numbers & textarea sync */
+    .editor-wrapper {
+      position: relative;
+      display: flex;
+      background: #070a11;
+      border: 1px solid #1f2c44;
+      border-radius: 0.75rem;
+      overflow: hidden;
+    }
+    .line-numbers {
+      user-select: none;
+      text-align: right;
+      padding: 1rem 0.75rem;
+      color: #475569;
+      background: #0b101b;
+      border-right: 1px solid #1a253a;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8125rem;
+      line-height: 1.5rem;
+      min-width: 3rem;
+    }
+    textarea.code-input {
+      flex: 1;
+      background: transparent;
+      color: #e2e8f0;
+      padding: 1rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8125rem;
+      line-height: 1.5rem;
+      resize: none;
+      outline: none;
+      white-space: pre;
+      overflow-x: auto;
+      tab-size: 2;
+    }
+    /* Smooth progress bar transition */
+    .worker-bar {
+      transition: width 80ms linear, background-color 200ms ease;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.25); }
+      50% { box-shadow: 0 0 14px 2px rgba(56, 189, 248, 0.35); }
+    }
+    .computing-glow {
+      animation: pulseGlow 1.5s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- TOP IDE HEADER / TOOLBAR -->
+  <header class="sticky top-0 z-30 bg-ide-panel/95 backdrop-blur border-b border-ide-border px-4 py-3">
+    <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand & Hardware Badge -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+          <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-base sm:text-lg tracking-tight text-white">ParallelCore <span class="text-cyan-400">Studio</span></h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">Web Workers + AI</span>
+          </div>
+          <p class="text-xs text-slate-400">Середовище паралельних обчислень у браузері (Map-Reduce Thread Pool)</p>
+        </div>
+      </div>
+
+      <!-- Hardware & Thread Pool Controls -->
+      <div class="flex flex-wrap items-center gap-3 sm:gap-5">
+        <!-- Logical Cores Info -->
+        <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-ide-card border border-ide-border">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span class="text-xs text-slate-400">Логічних ядер CPU:</span>
+          <span id="cpuCoresBadge" class="font-mono font-bold text-sm text-emerald-400">—</span>
+        </div>
+
+        <!-- Thread Selector -->
+        <div class="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-ide-card border border-ide-border">
+          <label for="threadSlider" class="text-xs text-slate-300 whitespace-nowrap">Потоків (Workers):</label>
+          <input id="threadSlider" type="range" min="1" max="8" value="4" class="w-24 sm:w-32 accent-cyan-400 cursor-pointer" />
+          <span id="threadCountLabel" class="font-mono font-bold text-sm text-cyan-400 w-6 text-center">4</span>
+        </div>
+
+        <!-- Audio Feedback Toggle -->
+        <button id="soundToggleBtn" title="Звукові сповіщення завершення" class="p-2 rounded-xl bg-ide-card border border-ide-border hover:bg-ide-hover text-slate-300 transition">
+          <svg id="soundOnIcon" class="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+          </svg>
+          <svg id="soundOffIcon" class="w-4 h-4 text-slate-500 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- NOTIFICATION TOAST (Replaces alert) -->
+  <div id="toastBanner" class="fixed bottom-5 right-5 z-50 hidden max-w-md bg-ide-card border border-cyan-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-start gap-3 transition-all">
+    <div id="toastIcon" class="mt-0.5 text-cyan-400">
+      <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+    </div>
+    <div class="flex-1 text-xs leading-relaxed" id="toastMessage"></div>
+    <button onclick="hideToast()" class="text-slate-400 hover:text-white text-sm font-bold">&times;</button>
+  </div>
+
+  <!-- MAIN WORKSPACE GRID -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-4 grid grid-cols-1 xl:grid-cols-12 gap-4">
+
+    <!-- LEFT COLUMN: TASK SELECTION, CODE EDITOR & EXECUTION (7 cols on XL) -->
+    <section class="xl:col-span-7 flex flex-col gap-4">
+
+      <!-- 1. BENCHMARK TASK SELECTOR & PARAMETERS -->
+      <div class="bg-ide-panel border border-ide-border rounded-2xl p-4 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono uppercase tracking-wider text-cyan-400 font-semibold">01. Обчислювальна задача</span>
+          </div>
+          <span class="text-xs text-slate-400">Оберіть алгоритм або запустіть власний JS-код</span>
+        </div>
+
+        <!-- Task Tabs -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4" id="taskTabs">
+          <button data-task="primes" class="task-tab active flex flex-col items-start p-3 rounded-xl border border-cyan-500/60 bg-cyan-500/10 text-left transition">
+            <span class="text-xs font-semibold text-white">🔢 Прості числа</span>
+            <span class="text-[11px] text-slate-400 mt-0.5">Пошук у діапазоні</span>
+          </button>
+          <button data-task="mandelbrot" class="task-tab flex flex-col items-start p-3 rounded-xl border border-ide-border bg-ide-card hover:bg-ide-hover text-left transition">
+            <span class="text-xs font-semibold text-slate-200">🌀 Фрактал</span>
+            <span class="text-[11px] text-slate-400 mt-0.5">Множина Мандельброта</span>
+          </button>
+          <button data-task="matrix" class="task-tab flex flex-col items-start p-3 rounded-xl border border-ide-border bg-ide-card hover:bg-ide-hover text-left transition">
+            <span class="text-xs font-semibold text-slate-200">🧮 Матриці A×B</span>
+            <span class="text-[11px] text-slate-400 mt-0.5">Перемноження N×N</span>
+          </button>
+          <button data-task="custom" class="task-tab flex flex-col items-start p-3 rounded-xl border border-ide-border bg-ide-card hover:bg-ide-hover text-left transition">
+            <span class="text-xs font-semibold text-violet-300">⚡ Власний код</span>
+            <span class="text-[11px] text-slate-400 mt-0.5">JS / ШІ-генератор</span>
+          </button>
+        </div>
+
+        <!-- Dynamic Task Configuration Bar -->
+        <div id="taskConfigContainer" class="bg-ide-card/80 border border-ide-border rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+
+        <!-- Action Execution Buttons -->
+        <div class="mt-4 flex flex-wrap items-center gap-2.5">
+          <button id="runSequentialBtn" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-medium text-xs sm:text-sm transition cursor-pointer disabled:opacity-50">
+            <svg class="w-4 h-4 text-amber-400" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
+            <span>Послідовно (1 потік)</span>
+          </button>
+
+          <button id="runParallelBtn" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-cyan-500/20 transition cursor-pointer disabled:opacity-50">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            <span id="runParallelLabel">Паралельно (4 потоки)</span>
+          </button>
+
+          <button id="runBenchmarkBtn" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/50 text-emerald-300 font-semibold text-xs sm:text-sm transition cursor-pointer disabled:opacity-50">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+            <span>Бенчмарк (1 vs N)</span>
+          </button>
+
+          <button id="stopWorkersBtn" class="hidden inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/50 text-rose-300 font-medium text-xs sm:text-sm transition cursor-pointer">
+            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1.5"/></svg>
+            <span>Зупинити</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. VISUAL OUTPUT / MANDELBROT CANVAS & RESULT CONSOLE -->
+      <div class="bg-ide-panel border border-ide-border rounded-2xl p-4 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-mono uppercase tracking-wider text-emerald-400 font-semibold">02. Вивід результатів та візуалізація</span>
+          <span id="executionStatusBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Очікування запуску</span>
+        </div>
+
+        <!-- Mandelbrot Visual Canvas (Visible when Mandelbrot selected) -->
+        <div id="mandelbrotWrapper" class="hidden mb-3 rounded-xl overflow-hidden border border-ide-border bg-black relative">
+          <canvas id="mandelbrotCanvas" class="w-full h-64 sm:h-80 block"></canvas>
+          <div class="absolute bottom-2 left-2 bg-black/70 backdrop-blur px-2.5 py-1 rounded-lg text-[11px] font-mono text-slate-300 border border-white/10">
+            Кольорові смуги відповідають окремим Web Workers
+          </div>
+        </div>
+
+        <!-- Result Output Summary Box -->
+        <div id="resultOutputBox" class="bg-[#070a11] border border-ide-border rounded-xl p-3.5 font-mono text-xs text-slate-300 leading-relaxed min-h-[84px] max-h-44 overflow-y-auto">
+          <span class="text-slate-500">// Натисніть «Бенчмарк (1 vs N)» або «Паралельно», щоб побачити розподіл навантаження між ядрами CPU та прискорення...</span>
+        </div>
+      </div>
+
+      <!-- 3. INTERACTIVE WORKER CODE EDITOR (IDE STYLE) -->
+      <div class="bg-ide-panel border border-ide-border rounded-2xl p-4 shadow-xl flex-1 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono uppercase tracking-wider text-violet-400 font-semibold">03. Редактор коду Web Worker (Blob JS)</span>
+            <span class="text-[11px] px-2 py-0.5 rounded bg-violet-500/10 text-violet-300 border border-violet-500/30 font-mono">worker_task.js</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="copyCodeBtn" class="px-2.5 py-1 rounded-lg bg-ide-card hover:bg-ide-hover border border-ide-border text-[11px] text-slate-300 transition">Копіювати</button>
+            <button id="resetCodeBtn" class="px-2.5 py-1 rounded-lg bg-ide-card hover:bg-ide-hover border border-ide-border text-[11px] text-slate-300 transition">Скинути шаблон</button>
+          </div>
+        </div>
+        <p class="text-xs text-slate-400 mb-2.5">
+          Функція <code class="text-cyan-300 font-mono">processChunk(start, end, params, reportProgress)</code> виконується ізольовано в кожному потоці для свого діапазону індексів.
+        </p>
+
+        <div class="editor-wrapper flex-1 min-h-[240px]">
+          <div id="lineNumbers" class="line-numbers">1</div>
+          <textarea id="workerCodeEditor" class="code-input" spellcheck="false"></textarea>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- RIGHT COLUMN: AI ASSISTANT & REAL-TIME THREAD MONITOR (5 cols on XL) -->
+    <aside class="xl:col-span-5 flex flex-col gap-4">
+
+      <!-- 4. AI PARALLELIZATION ASSISTANT -->
+      <div class="bg-gradient-to-b from-[#131b2e] to-ide-panel border border-indigo-500/40 rounded-2xl p-4 shadow-xl">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <div class="w-7 h-7 rounded-lg bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center text-indigo-300">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+              </svg>
+            </div>
+            <div>
+              <h2 class="text-sm font-bold text-white">ШІ-Асистент паралелізації</h2>
+              <p class="text-[11px] text-indigo-300/80">Аналіз за законом Амдала + генератор Worker-коду</p>
+            </div>
+          </div>
+          <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">Amdahl Engine v2</span>
+        </div>
+
+        <!-- Prompt Input -->
+        <div class="space-y-2.5">
+          <label for="aiPromptInput" class="block text-xs text-slate-300">Опишіть обчислювальну задачу природною мовою:</label>
+          <textarea id="aiPromptInput" rows="2" placeholder="Наприклад: Обробити масив на 10 мільйонів елементів та обчислити складну тригонометричну суму..." class="w-full rounded-xl bg-[#080c15] border border-ide-border focus:border-indigo-400 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition"></textarea>
+
+          <!-- Quick Prompt Chips -->
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" class="ai-preset-chip text-[11px] px-2.5 py-1 rounded-lg bg-ide-card hover:bg-indigo-500/20 border border-ide-border hover:border-indigo-400/40 text-slate-300 transition" data-prompt="Обробити масив на 10 мільйонів елементів зі складними математичними трансформаціями">
+              📊 Масив 10 млн елементів
+            </button>
+            <button type="button" class="ai-preset-chip text-[11px] px-2.5 py-1 rounded-lg bg-ide-card hover:bg-indigo-500/20 border border-ide-border hover:border-indigo-400/40 text-slate-300 transition" data-prompt="Обчислити число Пі методом Монте-Карло для 50 мільйонів випадкових точок">
+              🎯 Монте-Карло (50 млн)
+            </button>
+            <button type="button" class="ai-preset-chip text-[11px] px-2.5 py-1 rounded-lg bg-ide-card hover:bg-indigo-500/20 border border-ide-border hover:border-indigo-400/40 text-slate-300 transition" data-prompt="Пошук криптографічного хешу (Proof-of-Work майнінг) на 8 мільйонів ітерацій">
+              🔐 Хеш-пошук (PoW)
+            </button>
+            <button type="button" class="ai-preset-chip text-[11px] px-2.5 py-1 rounded-lg bg-ide-card hover:bg-indigo-500/20 border border-ide-border hover:border-indigo-400/40 text-slate-300 transition" data-prompt="Фільтрація та статистичний аналіз 15 мільйонів фінансових транзакцій">
+              💳 Аналіз транзакцій
+            </button>
+          </div>
+
+          <button id="aiAnalyzeBtn" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-indigo-500/20 flex items-center justify-center gap-2 transition cursor-pointer">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            <span>Розрахувати потоки (Закон Амдала) та згенерувати код</span>
+          </button>
+        </div>
+
+        <!-- AI Analysis Output Panel -->
+        <div id="aiAnalysisResult" class="mt-3.5 pt-3.5 border-t border-ide-border/80 space-y-3">
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="bg-[#080c15] border border-ide-border rounded-xl p-2">
+              <div class="text-[10px] text-slate-400">Оптимально потоків</div>
+              <div id="aiOptimalThreads" class="font-mono font-bold text-base text-indigo-400 mt-0.5">—</div>
+            </div>
+            <div class="bg-[#080c15] border border-ide-border rounded-xl p-2">
+              <div class="text-[10px] text-slate-400">Частка паралелізму (P)</div>
+              <div id="aiParallelFraction" class="font-mono font-bold text-base text-emerald-400 mt-0.5">—</div>
+            </div>
+            <div class="bg-[#080c15] border border-ide-border rounded-xl p-2">
+              <div class="text-[10px] text-slate-400">Прогноз прискорення</div>
+              <div id="aiPredictedSpeedup" class="font-mono font-bold text-base text-cyan-400 mt-0.5">—</div>
+            </div>
+          </div>
+
+          <!-- Amdahl's Law Mini Curve Canvas -->
+          <div class="bg-[#080c15] border border-ide-border rounded-xl p-2.5">
+            <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+              <span>Крива прискорення за законом Амдала S(N)</span>
+              <span class="font-mono text-[10px] text-indigo-300">S(N) = 1 / ((1-P) + P/N + k·N)</span>
+            </div>
+            <canvas id="amdahlChartCanvas" class="w-full h-28 block"></canvas>
+          </div>
+
+          <p id="aiReasoningText" class="text-xs text-slate-300 bg-indigo-950/30 border border-indigo-500/20 rounded-xl p-2.5 leading-relaxed">
+            💡 Введіть опис задачі вище або натисніть на готовий пресет — ШІ оцінить накладні витрати на серіалізацію даних, обчислить оптимальне N та завантажить готовий JS-код у редактор.
+          </p>
+        </div>
+      </div>
+
+      <!-- 5. REAL-TIME METRICS & SPEEDUP COMPARISON -->
+      <div class="bg-ide-panel border border-ide-border rounded-2xl p-4 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-mono uppercase tracking-wider text-cyan-400 font-semibold">04. Метрики продуктивності (Real-Time)</span>
+          <button id="clearMetricsBtn" class="text-[11px] text-slate-400 hover:text-slate-200 transition">Скинути заміри</button>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-3">
+          <div class="bg-ide-card border border-ide-border rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">1 потік (T₁)</div>
+            <div id="metricSeqTime" class="font-mono font-bold text-sm sm:text-base text-amber-400 mt-0.5">— мс</div>
+          </div>
+          <div class="bg-ide-card border border-ide-border rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">N потоків (Tₙ)</div>
+            <div id="metricParTime" class="font-mono font-bold text-sm sm:text-base text-cyan-400 mt-0.5">— мс</div>
+          </div>
+          <div class="bg-ide-card border border-ide-border rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Прискорення (S)</div>
+            <div id="metricSpeedup" class="font-mono font-bold text-sm sm:text-base text-emerald-400 mt-0.5">— ×</div>
+          </div>
+          <div class="bg-ide-card border border-ide-border rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Ефективність (E)</div>
+            <div id="metricEfficiency" class="font-mono font-bold text-sm sm:text-base text-violet-400 mt-0.5">— %</div>
+          </div>
+        </div>
+
+        <!-- Visual Comparison Bar -->
+        <div class="bg-[#080c15] border border-ide-border rounded-xl p-3 space-y-2">
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-400">Послідовне виконання (1 потік)</span>
+              <span id="barSeqLabel" class="font-mono text-amber-400">0 мс</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="barSeqFill" class="h-full bg-amber-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-400">Паралельне виконання (<span id="barThreadCount">N</span> потоків)</span>
+              <span id="barParLabel" class="font-mono text-cyan-400">0 мс</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="barParFill" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. LIVE WORKER THREAD MONITOR -->
+      <div class="bg-ide-panel border border-ide-border rounded-2xl p-4 shadow-xl flex-1">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono uppercase tracking-wider text-emerald-400 font-semibold">05. Монітор потоків (Web Workers)</span>
+          </div>
+          <span id="activeWorkersCounter" class="text-xs font-mono text-slate-400">Активно: 0 / 4</span>
+        </div>
+
+        <!-- Container for Individual Worker Progress Cards -->
+        <div id="workersGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * PARALLELCORE STUDIO — ARCHITECTURE & CORE ENGINE
+     * 1. Hardware Thread Detection & UI State Management
+     * 2. Built-in Parallel Compute Kernels (Primes, Mandelbrot, Matrix, Custom JS)
+     * 3. Dynamic Blob Web Worker Pool Manager (Map-Reduce Execution)
+     * 4. AI Amdahl's Law Optimizer & Code Generator
+     * 5. Real-Time Telemetry, Canvas Visualization & Web Audio Feedback
+     * ============================================================================
+     */
+
+    // --- 1. HARDWARE DETECTION & GLOBAL STATE ---
+    const logicalCores = Math.max(2, Math.min(32, navigator.hardwareConcurrency || 4));
+    const state = {
+      maxCores: logicalCores,
+      selectedThreads: Math.min(logicalCores, logicalCores >= 4 ? logicalCores : 4),
+      activeTask: 'primes',
+      isRunning: false,
+      activeWorkers: [],
+      workerBlobUrls: [],
+      soundEnabled: true,
+      metrics: {
+        seqTime: null,
+        parTime: null,
+        parThreads: null,
+        lastTaskKey: null
+      },
+      taskParams: {
+        primes: { maxNumber: 12000000 },
+        mandelbrot: { width: 840, height: 520, maxIter: 450 },
+        matrix: { size: 520 },
+        custom: { totalItems: 10000000 }
+      }
+    };
+
+    // --- BUILT-IN WORKER KERNEL TEMPLATES ---
+    const TASK_TEMPLATES = {
+      primes: {
+        name: 'Пошук простих чисел (Trial Division)',
+        totalWork: () => state.taskParams.primes.maxNumber,
+        code: `// Пошук усіх простих чисел у діапазоні [start, end)
+// Кожен Web Worker обробляє свою незалежну частину числового ряду
+function processChunk(start, end, params, reportProgress) {
+  let count = 0;
+  let lastPrime = 0;
+  const total = Math.max(1, end - start);
+  const stepReport = Math.max(1, Math.floor(total / 20));
+
+  const begin = Math.max(2, start);
+  for (let n = begin; n < end; n++) {
+    if ((n - begin) % stepReport === 0) {
+      reportProgress((n - begin) / total);
+    }
+    if (n === 2 || n === 3) {
+      count++;
+      lastPrime = n;
+      continue;
+    }
+    if (n % 2 === 0 || n % 3 === 0) continue;
+
+    let isPrime = true;
+    const limit = Math.sqrt(n) | 0;
+    for (let i = 5; i <= limit; i += 6) {
+      if (n % i === 0 || n % (i + 2) === 0) {
+        isPrime = false;
+        break;
+      }
+    }
+    if (isPrime) {
+      count++;
+      lastPrime = n;
+    }
+  }
+  return { count, lastPrime };
+}`
+      },
+      mandelbrot: {
+        name: 'Рендеринг фракталу Мандельброта',
+        totalWork: () => state.taskParams.mandelbrot.height,
+        code: `// Розрахунок горизонтальної смуги рядків [startY, endY) множини Мандельброта
+// Повертає RGBA-буфер пікселів для миттєвої отрисовки на Canvas
+function processChunk(startY, endY, params, reportProgress) {
+  const width = params.width || 840;
+  const height = params.height || 520;
+  const maxIter = params.maxIter || 450;
+  const rows = endY - startY;
+  const buffer = new Uint8ClampedArray(width * rows * 4);
+
+  const minX = -2.1, maxX = 0.8;
+  const minY = -1.2, maxY = 1.2;
+
+  let ptr = 0;
+  for (let y = startY; y < endY; y++) {
+    if ((y - startY) % 8 === 0) {
+      reportProgress((y - startY) / Math.max(1, rows));
+    }
+    const cy = minY + (y / height) * (maxY - minY);
+    for (let x = 0; x < width; x++) {
+      const cx = minX + (x / width) * (maxX - minX);
+      let zx = 0, zy = 0, iter = 0;
+      while (zx * zx + zy * zy <= 4 && iter < maxIter) {
+        const tmp = zx * zx - zy * zy + cx;
+        zy = 2 * zx * zy + cy;
+        zx = tmp;
+        iter++;
+      }
+      if (iter === maxIter) {
+        buffer[ptr++] = 9;
+        buffer[ptr++] = 13;
+        buffer[ptr++] = 22;
+        buffer[ptr++] = 255;
+      } else {
+        // Плавне градієнтне забарвлення за кількістю ітерацій
+        const t = iter / maxIter;
+        buffer[ptr++] = Math.min(255, Math.floor(9 * (1 - t) * t * t * t * 255 + 25));
+        buffer[ptr++] = Math.min(255, Math.floor(15 * (1 - t) * (1 - t) * t * t * 255 + 40));
+        buffer[ptr++] = Math.min(255, Math.floor(8.5 * (1 - t) * (1 - t) * (1 - t) * t * 255 + 90));
+        buffer[ptr++] = 255;
+      }
+    }
+  }
+  return { startY, rows, width, buffer };
+}`
+      },
+      matrix: {
+        name: 'Перемноження щільних матриць A × B',
+        totalWork: () => state.taskParams.matrix.size,
+        code: `// Перемноження рядків [startRow, endRow) матриці A на матрицю B розміру N×N
+// Використовує детерміновану генерацію матриць у кожному потоці без зайвої передачі пам'яті
+function processChunk(startRow, endRow, params, reportProgress) {
+  const N = params.size || 520;
+  const rowsCount = endRow - startRow;
+
+  // Ініціалізуємо матрицю B (N x N)
+  const B = new Float64Array(N * N);
+  for (let i = 0; i < N * N; i++) {
+    B[i] = ((i * 17 + 31) % 100) * 0.01;
+  }
+
+  let checksum = 0;
+  const rowA = new Float64Array(N);
+
+  for (let i = startRow; i < endRow; i++) {
+    if ((i - startRow) % 10 === 0) {
+      reportProgress((i - startRow) / Math.max(1, rowsCount));
+    }
+    // Формуємо i-й рядок матриці A
+    for (let k = 0; k < N; k++) {
+      rowA[k] = (((i * 31 + k * 13) % 100) + 1) * 0.01;
+    }
+    // Множимо рядок i на всі стовпці B
+    for (let j = 0; j < N; j++) {
+      let sum = 0;
+      for (let k = 0; k < N; k++) {
+        sum += rowA[k] * B[k * N + j];
+      }
+      checksum += sum;
+    }
+  }
+  return { rowsProcessed: rowsCount, checksum };
+}`
+      },
+      custom: {
+        name: 'Власний паралельний скрипт (Map-Reduce)',
+        totalWork: () => state.taskParams.custom.totalItems,
+        code: `// Обробка масиву даних у діапазоні [start, end)
+// Ви можете змінити цей код вручну або згенерувати через ШІ-Асистента праворуч!
+function processChunk(start, end, params, reportProgress) {
+  let sum = 0;
+  let maxVal = -Infinity;
+  const total = Math.max(1, end - start);
+  const step = Math.max(1, Math.floor(total / 20));
+
+  for (let i = start; i < end; i++) {
+    if ((i - start) % step === 0) {
+      reportProgress((i - start) / total);
+    }
+    // Імітація важкої математичної обробки елемента масиву
+    const val = Math.sin(i * 0.001) * Math.cos(i * 0.0007) + Math.sqrt(i % 10000);
+    sum += val;
+    if (val > maxVal) maxVal = val;
+  }
+
+  return {
+    processedElements: end - start,
+    partialSum: sum,
+    localMax: maxVal
+  };
+}`
+      }
+    };
+
+    // --- DOM ELEMENTS ---
+    const cpuCoresBadge = document.getElementById('cpuCoresBadge');
+    const threadSlider = document.getElementById('threadSlider');
+    const threadCountLabel = document.getElementById('threadCountLabel');
+    const runParallelLabel = document.getElementById('runParallelLabel');
+    const barThreadCount = document.getElementById('barThreadCount');
+    const taskConfigContainer = document.getElementById('taskConfigContainer');
+    const workerCodeEditor = document.getElementById('workerCodeEditor');
+    const lineNumbers = document.getElementById('lineNumbers');
+    const workersGrid = document.getElementById('workersGrid');
+    const activeWorkersCounter = document.getElementById('activeWorkersCounter');
+    const resultOutputBox = document.getElementById('resultOutputBox');
+    const executionStatusBadge = document.getElementById('executionStatusBadge');
+    const mandelbrotWrapper = document.getElementById('mandelbrotWrapper');
+    const mandelbrotCanvas = document.getElementById('mandelbrotCanvas');
+
+    // --- WEB AUDIO API FEEDBACK (NO EXTERNAL URLS) ---
+    function playTone(freq = 520, duration = 0.09, type = 'sine') {
+      if (!state.soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        gain.gain.setValueAtTime(0.05, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + duration);
+      } catch (e) {
+        // Ignore audio block if user hasn't interacted yet
+      }
+    }
+
+    // --- TOAST MESSAGE HELPER ---
+    let toastTimeout = null;
+    function showToast(msg, isError = false) {
+      const banner = document.getElementById('toastBanner');
+      const msgEl = document.getElementById('toastMessage');
+      banner.classList.remove('hidden', 'border-cyan-500/40', 'border-rose-500/50');
+      banner.classList.add(isError ? 'border-rose-500/50' : 'border-cyan-500/40');
+      msgEl.innerHTML = msg;
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => banner.classList.add('hidden'), 5000);
+    }
+    function hideToast() {
+      document.getElementById('toastBanner').classList.add('hidden');
+    }
+
+    // --- INITIALIZE HARDWARE UI ---
+    function initHardwareUI() {
+      cpuCoresBadge.textContent = `${state.maxCores} ядер`;
+      threadSlider.max = state.maxCores;
+      threadSlider.value = state.selectedThreads;
+      updateThreadCountUI(state.selectedThreads);
+    }
+
+    function updateThreadCountUI(count) {
+      state.selectedThreads = parseInt(count, 10);
+      threadCountLabel.textContent = state.selectedThreads;
+      runParallelLabel.textContent = `Паралельно (${state.selectedThreads} ${getUkrainianPlural(state.selectedThreads, 'потік', 'потоки', 'потоків')})`;
+      barThreadCount.textContent = state.selectedThreads;
+      renderIdleWorkerCards(state.selectedThreads);
+    }
+
+    function getUkrainianPlural(n, one, few, many) {
+      const mod10 = n % 10;
+      const mod100 = n % 100;
+      if (mod10 === 1 && mod100 !== 11) return one;
+      if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+      return many;
+    }
+
+    // --- RENDER WORKER MONITOR CARDS ---
+    function renderIdleWorkerCards(count) {
+      activeWorkersCounter.textContent = `Активно: 0 / ${count}`;
+      workersGrid.innerHTML = '';
+      for (let i = 0; i < count; i++) {
+        const card = document.createElement('div');
+        card.id = `worker-card-${i}`;
+        card.className = 'bg-ide-card border border-ide-border rounded-xl p-2.5 transition-all';
+        card.innerHTML = `
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <div class="flex items-center gap-1.5">
+              <span id="worker-dot-${i}" class="w-2 h-2 rounded-full bg-slate-500"></span>
+              <span class="font-mono font-semibold text-slate-200">Worker #${i + 1}</span>
+            </div>
+            <span id="worker-status-${i}" class="font-mono text-[11px] text-slate-400">Очікує</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800/90 rounded-full overflow-hidden mb-1.5">
+            <div id="worker-bar-${i}" class="worker-bar h-full bg-cyan-500 rounded-full" style="width: 0%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span id="worker-range-${i}">Діапазон: —</span>
+            <span id="worker-time-${i}">0 мс</span>
+          </div>
+        `;
+        workersGrid.appendChild(card);
+      }
+    }
+
+    function updateWorkerCard(index, { status, progress, rangeText, timeMs, stateType }) {
+      const card = document.getElementById(`worker-card-${index}`);
+      const dot = document.getElementById(`worker-dot-${index}`);
+      const statusEl = document.getElementById(`worker-status-${index}`);
+      const bar = document.getElementById(`worker-bar-${index}`);
+      const rangeEl = document.getElementById(`worker-range-${index}`);
+      const timeEl = document.getElementById(`worker-time-${index}`);
+      if (!card) return;
+
+      if (rangeText !== undefined) rangeEl.textContent = rangeText;
+      if (timeMs !== undefined) timeEl.textContent = `${timeMs.toFixed(1)} мс`;
+      if (progress !== undefined) {
+        const pct = Math.min(100, Math.max(0, Math.round(progress * 100)));
+        bar.style.width = `${pct}%`;
+        if (stateType === 'computing') {
+          statusEl.textContent = `${pct}%`;
+        }
+      }
+
+      if (stateType === 'computing') {
+        card.classList.add('border-cyan-500/50', 'computing-glow');
+        dot.className = 'w-2 h-2 rounded-full bg-cyan-400 animate-ping';
+        statusEl.className = 'font-mono text-[11px] text-cyan-300 font-semibold';
+        bar.className = 'worker-bar h-full bg-gradient-to-r from-cyan-500 to-blue-400 rounded-full';
+      } else if (stateType === 'done') {
+        card.classList.remove('border-cyan-500/50', 'computing-glow');
+        card.classList.add('border-emerald-500/40');
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        statusEl.textContent = status || 'Готово';
+        statusEl.className = 'font-mono text-[11px] text-emerald-400 font-semibold';
+        bar.style.width = '100%';
+        bar.className = 'worker-bar h-full bg-emerald-400 rounded-full';
+      } else if (stateType === 'error') {
+        card.classList.remove('computing-glow');
+        card.classList.add('border-rose-500/50');
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        statusEl.textContent = 'Помилка';
+        statusEl.className = 'font-mono text-[11px] text-rose-400';
+        bar.className = 'worker-bar h-full bg-rose-500 rounded-full';
+      }
+    }
+
+    // --- CODE EDITOR LINE NUMBERS ---
+    function syncLineNumbers() {
+      const lines = workerCodeEditor.value.split('\n').length;
+      lineNumbers.innerHTML = Array.from({ length: lines }, (_, i) => i + 1).join('<br>');
+    }
+
+    workerCodeEditor.addEventListener('input', syncLineNumbers);
+    workerCodeEditor.addEventListener('scroll', () => {
+      lineNumbers.scrollTop = workerCodeEditor.scrollTop;
+    });
+    workerCodeEditor.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = workerCodeEditor.selectionStart;
+        const end = workerCodeEditor.selectionEnd;
+        workerCodeEditor.value = workerCodeEditor.value.substring(0, start) + '  ' + workerCodeEditor.value.substring(end);
+        workerCodeEditor.selectionStart = workerCodeEditor.selectionEnd = start + 2;
+        syncLineNumbers();
+      }
+    });
+
+    // --- TASK SWITCHING & DYNAMIC PARAMETERS ---
+    function selectTask(taskKey) {
+      state.activeTask = taskKey;
+
+      // Update Tab Styles
+      document.querySelectorAll('.task-tab').forEach(btn => {
+        const isMatch = btn.dataset.task === taskKey;
+        btn.className = isMatch
+          ? 'task-tab active flex flex-col items-start p-3 rounded-xl border border-cyan-500/60 bg-cyan-500/10 text-left transition'
+          : 'task-tab flex flex-col items-start p-3 rounded-xl border border-ide-border bg-ide-card hover:bg-ide-hover text-left transition';
+      });
+
+      // Load Code Template
+      workerCodeEditor.value = TASK_TEMPLATES[taskKey].code;
+      syncLineNumbers();
+
+      // Toggle Mandelbrot Canvas visibility
+      if (taskKey === 'mandelbrot') {
+        mandelbrotWrapper.classList.remove('hidden');
+        prepareMandelbrotCanvas();
+      } else {
+        mandelbrotWrapper.classList.add('hidden');
+      }
+
+      // Render Task Specific Parameter Controls
+      renderTaskControls(taskKey);
+    }
+
+    function renderTaskControls(taskKey) {
+      if (taskKey === 'primes') {
+        taskConfigContainer.innerHTML = `
+          <div class="flex flex-wrap items-center gap-3 w-full justify-between">
+            <div>
+              <span class="text-xs font-semibold text-white">Діапазон пошуку простих чисел:</span>
+              <p class="text-[11px] text-slate-400">Від 2 до N (рівномірний розподіл блоків між потоками)</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="paramPrimesMax" class="bg-[#080c15] border border-ide-border rounded-lg px-3 py-1.5 text-xs font-mono text-cyan-300 outline-none">
+                <option value="5000000">5,000,000 (Швидко)</option>
+                <option value="12000000" selected>12,000,000 (Оптимально)</option>
+                <option value="25000000">25,000,000 (Високе навантаження)</option>
+                <option value="40000000">40,000,000 (Екстремально)</option>
+              </select>
+            </div>
+          </div>
+        `;
+        document.getElementById('paramPrimesMax').value = state.taskParams.primes.maxNumber;
+        document.getElementById('paramPrimesMax').addEventListener('change', (e) => {
+          state.taskParams.primes.maxNumber = parseInt(e.target.value, 10);
+        });
+      } else if (taskKey === 'mandelbrot') {
+        taskConfigContainer.innerHTML = `
+          <div class="flex flex-wrap items-center gap-3 w-full justify-between">
+            <div>
+              <span class="text-xs font-semibold text-white">Глибина фракталу (Max Iterations):</span>
+              <p class="text-[11px] text-slate-400">Кожен Worker рендерить власну горизонтальну смугу Canvas</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="paramMandelIter" class="bg-[#080c15] border border-ide-border rounded-lg px-3 py-1.5 text-xs font-mono text-cyan-300 outline-none">
+                <option value="250">250 ітерацій</option>
+                <option value="450" selected>450 ітерацій</option>
+                <option value="900">900 ітерацій (Детально)</option>
+                <option value="1600">1,600 ітерацій (Важко)</option>
+              </select>
+            </div>
+          </div>
+        `;
+        document.getElementById('paramMandelIter').value = state.taskParams.mandelbrot.maxIter;
+        document.getElementById('paramMandelIter').addEventListener('change', (e) => {
+          state.taskParams.mandelbrot.maxIter = parseInt(e.target.value, 10);
+        });
+      } else if (taskKey === 'matrix') {
+        taskConfigContainer.innerHTML = `
+          <div class="flex flex-wrap items-center gap-3 w-full justify-between">
+            <div>
+              <span class="text-xs font-semibold text-white">Розмірність квадратних матриць (N × N):</span>
+              <p class="text-[11px] text-slate-400">Складність O(N³) — ідеально для багатопотоковості</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="paramMatrixSize" class="bg-[#080c15] border border-ide-border rounded-lg px-3 py-1.5 text-xs font-mono text-cyan-300 outline-none">
+                <option value="380">380 × 380 (~55 млн оп.)</option>
+                <option value="520" selected>520 × 520 (~140 млн оп.)</option>
+                <option value="680">680 × 680 (~314 млн оп.)</option>
+                <option value="820">820 × 820 (~551 млн оп.)</option>
+              </select>
+            </div>
+          </div>
+        `;
+        document.getElementById('paramMatrixSize').value = state.taskParams.matrix.size;
+        document.getElementById('paramMatrixSize').addEventListener('change', (e) => {
+          state.taskParams.matrix.size = parseInt(e.target.value, 10);
+        });
+      } else if (taskKey === 'custom') {
+        taskConfigContainer.innerHTML = `
+          <div class="flex flex-wrap items-center gap-3 w-full justify-between">
+            <div>
+              <span class="text-xs font-semibold text-violet-300">Кількість елементів / ітерацій (Total N):</span>
+              <p class="text-[11px] text-slate-400">Передається як діапазон [0 .. Total N] у функцію processChunk()</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="paramCustomTotal" type="number" min="1000" max="500000000" step="1000000" value="${state.taskParams.custom.totalItems}" class="w-36 bg-[#080c15] border border-ide-border rounded-lg px-3 py-1.5 text-xs font-mono text-violet-300 outline-none" />
+            </div>
+          </div>
+        `;
+        document.getElementById('paramCustomTotal').addEventListener('change', (e) => {
+          const val = Math.max(100, parseInt(e.target.value, 10) || 10000000);
+          state.taskParams.custom.totalItems = val;
+        });
+      }
+    }
+
+    function prepareMandelbrotCanvas() {
+      const { width, height } = state.taskParams.mandelbrot;
+      mandelbrotCanvas.width = width;
+      mandelbrotCanvas.height = height;
+      const ctx = mandelbrotCanvas.getContext('2d');
+      ctx.fillStyle = '#05080f';
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // --- DYNAMIC BLOB WEB WORKER EXECUTION ENGINE ---
+    function createWorkerBlobUrl(userFunctionCode) {
+      const workerBootstrap = `
+        "use strict";
+        ${userFunctionCode}
+
+        self.onmessage = function(e) {
+          const { workerId, start, end, params } = e.data;
+          const t0 = performance.now();
+          let lastReport = 0;
+
+          const reportProgress = (ratio) => {
+            const now = performance.now();
+            if (now - lastReport > 45 || ratio >= 1) {
+              lastReport = now;
+              self.postMessage({ type: 'progress', workerId, progress: ratio, elapsed: now - t0 });
+            }
+          };
+
+          try {
+            if (typeof processChunk !== 'function') {
+              throw new Error("Функція processChunk(start, end, params, reportProgress) не знайдена у коді!");
+            }
+            const result = processChunk(start, end, params, reportProgress);
+            const t1 = performance.now();
+
+            // Transferable optimization if ArrayBuffer is present
+            const transferables = [];
+            if (result && result.buffer && result.buffer.buffer instanceof ArrayBuffer) {
+              transferables.push(result.buffer.buffer);
+            }
+
+            self.postMessage({
+              type: 'done',
+              workerId,
+              result,
+              elapsed: t1 - t0
+            }, transferables);
+          } catch (err) {
+            self.postMessage({
+              type: 'error',
+              workerId,
+              error: err && err.message ? err.message : String(err)
+            });
+          }
+        };
+      `;
+      const blob = new Blob([workerBootstrap], { type: 'application/javascript' });
+      const url = URL.createObjectURL(blob);
+      state.workerBlobUrls.push(url);
+      return url;
+    }
+
+    function terminateAllWorkers() {
+      state.activeWorkers.forEach(w => {
+        try { w.terminate(); } catch (e) {}
+      });
+      state.activeWorkers = [];
+      state.workerBlobUrls.forEach(url => {
+        try { URL.revokeObjectURL(url); } catch (e) {}
+      });
+      state.workerBlobUrls = [];
+    }
+
+    /**
+     * Executes the active task across `threadCount` Web Workers
+     * Returns a Promise resolving to { totalTimeMs, results, threadCount }
+     */
+    function executeParallelPool(threadCount) {
+      return new Promise((resolve, reject) => {
+        terminateAllWorkers();
+        renderIdleWorkerCards(threadCount);
+
+        const taskKey = state.activeTask;
+        const totalItems = TASK_TEMPLATES[taskKey].totalWork();
+        const params = { ...state.taskParams[taskKey] };
+        const userCode = workerCodeEditor.value;
+
+        let blobUrl;
+        try {
+          blobUrl = createWorkerBlobUrl(userCode);
+        } catch (err) {
+          reject(err);
+          return;
+        }
+
+        if (taskKey === 'mandelbrot') {
+          prepareMandelbrotCanvas();
+        }
+
+        const chunkSize = Math.ceil(totalItems / threadCount);
+        const results = new Array(threadCount);
+        let completedCount = 0;
+        let activeCount = 0;
+        const globalStart = performance.now();
+
+        for (let i = 0; i < threadCount; i++) {
+          const start = i * chunkSize;
+          const end = Math.min(totalItems, start + chunkSize);
+
+          if (start >= end) {
+            // Edge case: more threads than items
+            results[i] = null;
+            completedCount++;
+            updateWorkerCard(i, { status: 'Пропущено', progress: 1, rangeText: 'Пустий блок', timeMs: 0, stateType: 'done' });
+            continue;
+          }
+
+          activeCount++;
+          activeWorkersCounter.textContent = `Активно: ${activeCount} / ${threadCount}`;
+
+          const worker = new Worker(blobUrl);
+          state.activeWorkers.push(worker);
+
+          updateWorkerCard(i, {
+            progress: 0,
+            rangeText: `[${start.toLocaleString('uk-UA')} .. ${end.toLocaleString('uk-UA')})`,
+            timeMs: 0,
+            stateType: 'computing'
+          });
+
+          worker.onmessage = (e) => {
+            const msg = e.data;
+            if (msg.type === 'progress') {
+              updateWorkerCard(msg.workerId, {
+                progress: msg.progress,
+                timeMs: msg.elapsed,
+                stateType: 'computing'
+              });
+            } else if (msg.type === 'done') {
+              results[msg.workerId] = msg.result;
+              completedCount++;
+              activeCount = Math.max(0, activeCount - 1);
+              activeWorkersCounter.textContent = `Активно: ${activeCount} / ${threadCount}`;
+
+              updateWorkerCard(msg.workerId, {
+                status: 'Готово',
+                progress: 1,
+                timeMs: msg.elapsed,
+                stateType: 'done'
+              });
+
+              // Progressive Mandelbrot Band Rendering
+              if (taskKey === 'mandelbrot' && msg.result && msg.result.buffer) {
+                const ctx = mandelbrotCanvas.getContext('2d');
+                const imgData = new ImageData(msg.result.buffer, msg.result.width, msg.result.rows);
+                ctx.putImageData(imgData, 0, msg.result.startY);
+              }
+
+              worker.terminate();
+
+              if (completedCount === threadCount) {
+                const totalTimeMs = performance.now() - globalStart;
+                terminateAllWorkers();
+                resolve({ totalTimeMs, results, threadCount });
+              }
+            } else if (msg.type === 'error') {
+              updateWorkerCard(msg.workerId, { stateType: 'error' });
+              terminateAllWorkers();
+              reject(new Error(`Worker #${msg.workerId + 1}: ${msg.error}`));
+            }
+          };
+
+          worker.onerror = (err) => {
+            updateWorkerCard(i, { stateType: 'error' });
+            terminateAllWorkers();
+            reject(new Error(`Синтаксична або runtime-помилка у Worker #${i + 1}: ${err.message}`));
+          };
+
+          worker.postMessage({ workerId: i, start, end, params });
+        }
+
+        if (completedCount === threadCount) {
+          resolve({ totalTimeMs: performance.now() - globalStart, results, threadCount });
+        }
+      });
+    }
+
+    // --- REDUCE & FORMAT RESULTS ---
+    function formatReducedResult(taskKey, results, threadCount, elapsedMs) {
+      const valid = results.filter(Boolean);
+      if (taskKey === 'primes') {
+        const totalPrimes = valid.reduce((acc, r) => acc + (r.count || 0), 0);
+        const maxPrime = valid.reduce((acc, r) => Math.max(acc, r.lastPrime || 0), 0);
+        return `✅ [Прості числа] Діапазон: 2 .. ${state.taskParams.primes.maxNumber.toLocaleString('uk-UA')}\n` +
+               `   • Знайдено простих чисел: ${totalPrimes.toLocaleString('uk-UA')}\n` +
+               `   • Найбільше просте число: ${maxPrime.toLocaleString('uk-UA')}\n` +
+               `   • Конфігурація: ${threadCount} ${getUkrainianPlural(threadCount, 'потік', 'потоки', 'потоків')} | Час: ${elapsedMs.toFixed(2)} мс`;
+      }
+      if (taskKey === 'mandelbrot') {
+        const { width, height, maxIter } = state.taskParams.mandelbrot;
+        return `✅ [Фрактал Мандельброта] Роздільна здатність: ${width}×${height} px (${(width * height).toLocaleString('uk-UA')} пікселів)\n` +
+               `   • Глибина ітерацій: ${maxIter} | Зібрано ${valid.length} горизонтальних смуг\n` +
+               `   • Конфігурація: ${threadCount} ${getUkrainianPlural(threadCount, 'потік', 'потоки', 'потоків')} | Час: ${elapsedMs.toFixed(2)} мс`;
+      }
+      if (taskKey === 'matrix') {
+        const N = state.taskParams.matrix.size;
+        const totalChecksum = valid.reduce((acc, r) => acc + (r.checksum || 0), 0);
+        return `✅ [Матричне множення A×B] Розмір матриць: ${N}×${N}\n` +
+               `   • Контрольна сума (Checksum): ${totalChecksum.toFixed(4)}\n` +
+               `   • Конфігурація: ${threadCount} ${getUkrainianPlural(threadCount, 'потік', 'потоки', 'потоків')} | Час: ${elapsedMs.toFixed(2)} мс`;
+      }
+      // Custom script summary
+      return `✅ [Власний JS-скрипт] Агреговано результатів з ${valid.length} потоків за ${elapsedMs.toFixed(2)} мс:\n` +
+             JSON.stringify(valid.slice(0, 4), null, 2) + (valid.length > 4 ? `\n... та ще ${valid.length - 4} блоків` : '');
+    }
+
+    // --- METRICS CALCULATION & UI UPDATE ---
+    function updateMetricsUI() {
+      const { seqTime, parTime, parThreads } = state.metrics;
+      const seqEl = document.getElementById('metricSeqTime');
+      const parEl = document.getElementById('metricParTime');
+      const spdEl = document.getElementById('metricSpeedup');
+      const effEl = document.getElementById('metricEfficiency');
+
+      const barSeqFill = document.getElementById('barSeqFill');
+      const barParFill = document.getElementById('barParFill');
+      const barSeqLabel = document.getElementById('barSeqLabel');
+      const barParLabel = document.getElementById('barParLabel');
+
+      seqEl.textContent = seqTime !== null ? `${seqTime.toFixed(1)} мс` : '— мс';
+      parEl.textContent = parTime !== null ? `${parTime.toFixed(1)} мс` : '— мс';
+
+      const maxTime = Math.max(seqTime || 0, parTime || 0, 1);
+      if (seqTime !== null) {
+        barSeqLabel.textContent = `${seqTime.toFixed(1)} мс`;
+        barSeqFill.style.width = `${Math.min(100, (seqTime / maxTime) * 100)}%`;
+      } else {
+        barSeqLabel.textContent = '0 мс';
+        barSeqFill.style.width = '0%';
+      }
+
+      if (parTime !== null) {
+        barParLabel.textContent = `${parTime.toFixed(1)} мс`;
+        barParFill.style.width = `${Math.min(100, (parTime / maxTime) * 100)}%`;
+      } else {
+        barParLabel.textContent = '0 мс';
+        barParFill.style.width = '0%';
+      }
+
+      if (seqTime !== null && parTime !== null && parTime > 0) {
+        const speedup = seqTime / parTime;
+        const threadsUsed = parThreads || state.selectedThreads;
+        const efficiency = (speedup / threadsUsed) * 100;
+        spdEl.textContent = `${speedup.toFixed(2)}×`;
+        effEl.textContent = `${Math.min(100, efficiency).toFixed(1)}%`;
+      } else {
+        spdEl.textContent = '— ×';
+        effEl.textContent = '— %';
+      }
+    }
+
+    // --- EXECUTION CONTROLS HANDLERS ---
+    function setRunningUI(running, statusText = 'Виконується...') {
+      state.isRunning = running;
+      document.getElementById('runSequentialBtn').disabled = running;
+      document.getElementById('runParallelBtn').disabled = running;
+      document.getElementById('runBenchmarkBtn').disabled = running;
+      const stopBtn = document.getElementById('stopWorkersBtn');
+
+      if (running) {
+        stopBtn.classList.remove('hidden');
+        executionStatusBadge.textContent = statusText;
+        executionStatusBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 animate-pulse';
+      } else {
+        stopBtn.classList.add('hidden');
+        executionStatusBadge.textContent = statusText;
+        executionStatusBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+      }
+    }
+
+    async function handleRunSingleMode(threads) {
+      if (state.isRunning) return;
+      const taskSignature = `${state.activeTask}_${JSON.stringify(state.taskParams[state.activeTask])}`;
+      if (state.metrics.lastTaskKey !== taskSignature) {
+        state.metrics = { seqTime: null, parTime: null, parThreads: null, lastTaskKey: taskSignature };
+      }
+
+      setRunningUI(true, threads === 1 ? 'Послідовний режим (1 потік)...' : `Паралельний режим (${threads} потоків)...`);
+      playTone(440, 0.06);
+
+      try {
+        const res = await executeParallelPool(threads);
+        if (threads === 1) {
+          state.metrics.seqTime = res.totalTimeMs;
+        } else {
+          state.metrics.parTime = res.totalTimeMs;
+          state.metrics.parThreads = threads;
+        }
+        updateMetricsUI();
+
+        const formatted = formatReducedResult(state.activeTask, res.results, threads, res.totalTimeMs);
+        resultOutputBox.textContent = formatted;
+        setRunningUI(false, `Завершено за ${res.totalTimeMs.toFixed(1)} мс`);
+        playTone(660, 0.12);
+      } catch (err) {
+        setRunningUI(false, 'Помилка виконання');
+        resultOutputBox.innerHTML = `<span class="text-rose-400">❌ Помилка: ${err.message}</span>`;
+        showToast(err.message, true);
+      }
+    }
+
+    async function handleRunBenchmark() {
+      if (state.isRunning) return;
+      const targetThreads = Math.max(2, state.selectedThreads);
+      if (state.selectedThreads === 1) {
+        updateThreadCountUI(Math.min(4, state.maxCores));
+      }
+
+      const taskSignature = `${state.activeTask}_${JSON.stringify(state.taskParams[state.activeTask])}`;
+      state.metrics = { seqTime: null, parTime: null, parThreads: targetThreads, lastTaskKey: taskSignature };
+      updateMetricsUI();
+
+      setRunningUI(true, 'Етап 1/2: Послідовний замір (1 потік)...');
+      resultOutputBox.textContent = '⏳ Етап 1/2: Виконується послідовний прогін в 1 потоці для еталонного часу T₁...';
+      playTone(440, 0.06);
+
+      try {
+        // Step 1: Sequential (1 Worker)
+        const seqRes = await executeParallelPool(1);
+        state.metrics.seqTime = seqRes.totalTimeMs;
+        updateMetricsUI();
+
+        // Step 2: Parallel (N Workers)
+        setRunningUI(true, `Етап 2/2: Паралельний прогін (${targetThreads} потоків)...`);
+        resultOutputBox.textContent = `✓ Етап 1 завершено: T₁ = ${seqRes.totalTimeMs.toFixed(2)} мс.\n⏳ Етап 2/2: Запуск пулу з ${targetThreads} Web Workers...`;
+
+        const parRes = await executeParallelPool(targetThreads);
+        state.metrics.parTime = parRes.totalTimeMs;
+        state.metrics.parThreads = targetThreads;
+        updateMetricsUI();
+
+        const speedup = seqRes.totalTimeMs / parRes.totalTimeMs;
+        const efficiency = (speedup / targetThreads) * 100;
+
+        const summary =
+          `🏆 РЕЗУЛЬТАТ БЕНЧМАРКУ (1 потік проти ${targetThreads} потоків):\n` +
+          `   • Послідовний час (T₁):  ${seqRes.totalTimeMs.toFixed(2)} мс\n` +
+          `   • Паралельний час (Tₙ):  ${parRes.totalTimeMs.toFixed(2)} мс\n` +
+          `   • Прискорення (Speedup): ${speedup.toFixed(2)}× (Ефективність: ${Math.min(100, efficiency).toFixed(1)}%)\n` +
+          `────────────────────────────────────────────────────────────\n` +
+          formatReducedResult(state.activeTask, parRes.results, targetThreads, parRes.totalTimeMs);
+
+        resultOutputBox.textContent = summary;
+        setRunningUI(false, `Прискорення ${speedup.toFixed(2)}×`);
+        playTone(780, 0.14);
+      } catch (err) {
+        setRunningUI(false, 'Помилка бенчмарку');
+        resultOutputBox.innerHTML = `<span class="text-rose-400">❌ Помилка: ${err.message}</span>`;
+        showToast(err.message, true);
+      }
+    }
+
+    // --- 4. AI PARALLELIZATION ASSISTANT (AMDAHL'S LAW + CODE GENERATOR) ---
+    function analyzeTaskWithAI(promptText) {
+      const text = (promptText || '').trim();
+      if (!text) {
+        showToast('Введіть опис задачі для аналізу ШІ-Асистентом.', true);
+        return;
+      }
+
+      const lower = text.toLowerCase();
+
+      // Extract numeric volume hints (e.g., "10 мільйонів", "50 млн", "5000000")
+      let volume = 10000000;
+      const numMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*(млн|мільйон|тыс|тис|k|m)?/);
+      if (numMatch) {
+        let parsed = parseFloat(numMatch[1].replace(',', '.'));
+        const unit = numMatch[2] || '';
+        if (unit.startsWith('млн') || unit.startsWith('мільйон') || unit === 'm') {
+          parsed *= 1_000_000;
+        } else if (unit.startsWith('тис') || unit === 'k') {
+          parsed *= 1_000;
+        }
+        if (parsed >= 1000 && parsed <= 500_000_000) {
+          volume = Math.round(parsed);
+        }
+      }
+
+      // Heuristic classification & Amdahl parameter estimation
+      let category = 'array_transform';
+      let P = 0.96; // Parallelizable fraction
+      let kOverhead = 0.004; // Worker creation + IPC serialization overhead per thread
+      let generatedCode = '';
+      let explanation = '';
+
+      if (lower.includes('монте') || lower.includes('monte') || lower.includes('пі') || lower.includes('pi') || lower.includes('випадков')) {
+        category = 'monte_carlo';
+        P = 0.992; // Embarrassingly parallel, almost zero IPC overhead
+        kOverhead = 0.0015;
+        explanation = `Задача типу <strong>Monte-Carlo Simulation</strong> має майже ідеальний паралелізм (P = ${(P * 100).toFixed(1)}%), оскільки кожен потік генерує власні випадкові точки та повертає лише 1 лічильник влучань.`;
+        generatedCode = `// ШІ-згенерований Worker: Метод Монте-Карло для обчислення числа π
+// Діапазон [start, end) визначає кількість випадкових експериментів для потоку
+function processChunk(start, end, params, reportProgress) {
+  let insideCircle = 0;
+  const total = Math.max(1, end - start);
+  const step = Math.max(1, Math.floor(total / 20));
+
+  for (let i = start; i < end; i++) {
+    if ((i - start) % step === 0) {
+      reportProgress((i - start) / total);
+    }
+    const x = Math.random();
+    const y = Math.random();
+    if (x * x + y * y <= 1.0) {
+      insideCircle++;
+    }
+  }
+
+  return {
+    samples: total,
+    insideCircle,
+    piEstimate: (4 * insideCircle) / total
+  };
+}`;
+      } else if (lower.includes('хеш') || lower.includes('hash') || lower.includes('майнінг') || lower.includes('крипто') || lower.includes('коліз') || lower.includes('pow')) {
+        category = 'crypto_hash';
+        P = 0.988;
+        kOverhead = 0.002;
+        explanation = `Криптографічний перебір (<strong>Proof-of-Work / Hash Search</strong>) є CPU-bound задачею без спільного стану (P = ${(P * 100).toFixed(1)}%). Рекомендується задіяти максимум фізичних/логічних ядер.`;
+        generatedCode = `// ШІ-згенерований Worker: Пошук криптографічних хешів (Proof-of-Work симуляція)
+function processChunk(start, end, params, reportProgress) {
+  let foundMatches = 0;
+  let sampleNonce = -1;
+  const total = Math.max(1, end - start);
+  const step = Math.max(1, Math.floor(total / 20));
+
+  for (let nonce = start; nonce < end; nonce++) {
+    if ((nonce - start) % step === 0) {
+      reportProgress((nonce - start) / total);
+    }
+    // Детермінована хеш-функція змішування бітів (Murmur-подібна)
+    let h = nonce ^ 0xdeadbeef;
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    h = (h ^ (h >>> 16)) >>> 0;
+
+    // Перевірка умови складності (перші 18 біт дорівнюють нулю)
+    if ((h & 0x3ffff) === 0) {
+      foundMatches++;
+      if (sampleNonce === -1) sampleNonce = nonce;
+    }
+  }
+
+  return {
+    checkedNonces: total,
+    foundMatches,
+    sampleNonce
+  };
+}`;
+      } else if (lower.includes('транзакц') || lower.includes('фільтр') || lower.includes('фінанс') || lower.includes('пошук') || lower.includes('агрегац')) {
+        category = 'data_aggregation';
+        P = 0.94;
+        kOverhead = 0.0055;
+        explanation = `Потокова фільтрація та агрегація записів (<strong>Map-Reduce Analytics</strong>) має високий паралелізм (P = ${(P * 100).toFixed(1)}%), але вимагає фінального етапу злиття агрегатів у головному потоці.`;
+        generatedCode = `// ШІ-згенерований Worker: Фільтрація та статистичний аналіз транзакцій
+function processChunk(start, end, params, reportProgress) {
+  let highValueCount = 0;
+  let totalVolume = 0;
+  let riskFlags = 0;
+  const total = Math.max(1, end - start);
+  const step = Math.max(1, Math.floor(total / 20));
+
+  for (let txId = start; txId < end; txId++) {
+    if ((txId - start) % step === 0) {
+      reportProgress((txId - start) / total);
+    }
+    // Генерація синтетичної транзакції та перевірка антифрод-правил
+    const amount = ((txId * 97 + 13) % 10000) * 1.37;
+    const score = Math.sin(txId * 0.017) * 50 + 50;
+    totalVolume += amount;
+
+    if (amount > 9500) {
+      highValueCount++;
+      if (score > 88) riskFlags++;
+    }
+  }
+
+  return {
+    analyzedRecords: total,
+    highValueCount,
+    riskFlags,
+    avgAmount: +(totalVolume / total).toFixed(2)
+  };
+}`;
+      } else {
+        category = 'array_transform';
+        P = volume >= 5_000_000 ? 0.97 : 0.91;
+        kOverhead = volume >= 5_000_000 ? 0.003 : 0.008;
+        explanation = `Математична обробка масиву на <strong>${volume.toLocaleString('uk-UA')}</strong> елементів має частку паралелізму P = ${(P * 100).toFixed(1)}%. Розбиття на рівні чанки мінімізує простої потоків.`;
+        generatedCode = `// ШІ-згенерований Worker: Паралельна обробка масиву (${volume.toLocaleString('uk-UA')} елементів)
+function processChunk(start, end, params, reportProgress) {
+  let accumulator = 0;
+  let anomalies = 0;
+  const total = Math.max(1, end - start);
+  const step = Math.max(1, Math.floor(total / 20));
+
+  for (let i = start; i < end; i++) {
+    if ((i - start) % step === 0) {
+      reportProgress((i - start) / total);
+    }
+    // Обчислювально інтенсивне перетворення елемента
+    const normalized = Math.sin(i * 0.0005) * Math.cos(i * 0.0003);
+    const transformed = Math.sqrt(Math.abs(normalized) * 1000 + (i % 256));
+    accumulator += transformed;
+    if (transformed > 35.2) anomalies++;
+  }
+
+  return {
+    elementsProcessed: total,
+    sum: +accumulator.toFixed(2),
+    anomalies
+  };
+}`;
+      }
+
+      // Compute Amdahl's Law with overhead S(N) = 1 / ((1 - P) + P/N + k*N)
+      let bestN = 1;
+      let maxSpeedup = 1;
+      const curvePoints = [];
+
+      for (let n = 1; n <= state.maxCores; n++) {
+        const speedup = 1 / ((1 - P) + (P / n) + kOverhead * (n - 1));
+        curvePoints.push({ n, speedup });
+        if (speedup > maxSpeedup) {
+          maxSpeedup = speedup;
+          bestN = n;
+        }
+      }
+
+      // Update AI Panel UI
+      document.getElementById('aiOptimalThreads').textContent = `${bestN} ${getUkrainianPlural(bestN, 'потік', 'потоки', 'потоків')}`;
+      document.getElementById('aiParallelFraction').textContent = `${(P * 100).toFixed(1)}%`;
+      document.getElementById('aiPredictedSpeedup').textContent = `~${maxSpeedup.toFixed(2)}×`;
+      document.getElementById('aiReasoningText').innerHTML =
+        `🤖 <strong>Висновок ШІ:</strong> ${explanation} Оптимальна конфігурація для вашого CPU (${state.maxCores} ядер): <strong>${bestN} ${getUkrainianPlural(bestN, 'потік', 'потоки', 'потоків')}</strong>. Код завантажено у редактор!`;
+
+      drawAmdahlChart(curvePoints, bestN);
+
+      // Apply optimal thread count & load generated code into Custom tab
+      updateThreadCountUI(bestN);
+      threadSlider.value = bestN;
+      state.taskParams.custom.totalItems = volume;
+      TASK_TEMPLATES.custom.code = generatedCode;
+      selectTask('custom');
+
+      playTone(580, 0.1);
+      showToast(`ШІ налаштував <strong>${bestN} потоків</strong> (прогноз прискорення <strong>${maxSpeedup.toFixed(2)}×</strong>) та завантажив код у редактор.`);
+    }
+
+    function drawAmdahlChart(points, optimalN) {
+      const canvas = document.getElementById('amdahlChartCanvas');
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(260, rect.width) * dpr;
+      canvas.height = 112 * dpr;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const w = Math.max(260, rect.width);
+      const h = 112;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const padL = 28, padR = 14, padT = 12, padB = 20;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+      const maxN = Math.max(2, points.length);
+      const maxS = Math.max(2, ...points.map(p => p.speedup)) * 1.15;
+
+      // Grid lines
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      for (let g = 0; g <= 2; g++) {
+        const y = padT + (plotH * g) / 2;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+      }
+
+      // Linear ideal reference line (dashed)
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = '#334155';
+      ctx.beginPath();
+      points.forEach((pt, idx) => {
+        const x = padL + (idx / Math.max(1, maxN - 1)) * plotW;
+        const y = padT + plotH - (Math.min(pt.n, maxS) / maxS) * plotH;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+
+      // Amdahl practical speedup curve
+      ctx.strokeStyle = '#818cf8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      points.forEach((pt, idx) => {
+        const x = padL + (idx / Math.max(1, maxN - 1)) * plotW;
+        const y = padT + plotH - (pt.speedup / maxS) * plotH;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      // Points & Optimal highlight
+      ctx.font = '10px JetBrains Mono, monospace';
+      points.forEach((pt, idx) => {
+        const x = padL + (idx / Math.max(1, maxN - 1)) * plotW;
+        const y = padT + plotH - (pt.speedup / maxS) * plotH;
+        const isOpt = pt.n === optimalN;
+
+        ctx.fillStyle = isOpt ? '#34d399' : '#6366f1';
+        ctx.beginPath();
+        ctx.arc(x, y, isOpt ? 4.5 : 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (isOpt || pt.n === 1 || pt.n === maxN) {
+          ctx.fillStyle = isOpt ? '#34d399' : '#64748b';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${pt.n}`, x, h - 5);
+        }
+      });
+
+      // Y-axis max label
+      ctx.fillStyle = '#64748b';
+      ctx.textAlign = 'right';
+      ctx.fillText(`${maxS.toFixed(1)}×`, padL - 4, padT + 6);
+      ctx.fillText(`1×`, padL - 4, padT + plotH);
+    }
+
+    // --- EVENT LISTENERS ---
+    threadSlider.addEventListener('input', (e) => {
+      updateThreadCountUI(e.target.value);
+    });
+
+    document.querySelectorAll('.task-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (state.isRunning) {
+          showToast('Спочатку зупиніть поточне обчислення.', true);
+          return;
+        }
+        selectTask(btn.dataset.task);
+      });
+    });
+
+    document.getElementById('runSequentialBtn').addEventListener('click', () => handleRunSingleMode(1));
+    document.getElementById('runParallelBtn').addEventListener('click', () => handleRunSingleMode(state.selectedThreads));
+    document.getElementById('runBenchmarkBtn').addEventListener('click', handleRunBenchmark);
+
+    document.getElementById('stopWorkersBtn').addEventListener('click', () => {
+      terminateAllWorkers();
+      setRunningUI(false, 'Зупинено користувачем');
+      renderIdleWorkerCards(state.selectedThreads);
+      resultOutputBox.innerHTML = '<span class="text-amber-400">⏹ Виконання примусово перервано користувачем. Усі Web Workers завершені.</span>';
+      playTone(300, 0.1);
+    });
+
+    document.getElementById('copyCodeBtn').addEventListener('click', () => {
+      workerCodeEditor.select();
+      document.execCommand('copy');
+      window.getSelection().removeAllRanges();
+      showToast('Код Web Worker скопійовано у буфер обміну.');
+    });
+
+    document.getElementById('resetCodeBtn').addEventListener('click', () => {
+      workerCodeEditor.value = TASK_TEMPLATES[state.activeTask].code;
+      syncLineNumbers();
+      showToast('Шаблон коду відновлено.');
+    });
+
+    document.getElementById('clearMetricsBtn').addEventListener('click', () => {
+      state.metrics = { seqTime: null, parTime: null, parThreads: null, lastTaskKey: null };
+      updateMetricsUI();
+      showToast('Метрики продуктивності очищено.');
+    });
+
+    document.getElementById('soundToggleBtn').addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      document.getElementById('soundOnIcon').classList.toggle('hidden', !state.soundEnabled);
+      document.getElementById('soundOffIcon').classList.toggle('hidden', state.soundEnabled);
+    });
+
+    document.querySelectorAll('.ai-preset-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        document.getElementById('aiPromptInput').value = chip.dataset.prompt;
+        analyzeTaskWithAI(chip.dataset.prompt);
+      });
+    });
+
+    document.getElementById('aiAnalyzeBtn').addEventListener('click', () => {
+      analyzeTaskWithAI(document.getElementById('aiPromptInput').value);
+    });
+
+    // --- BOOTSTRAP ON WINDOW LOAD ---
+    window.addEventListener('load', () => {
+      initHardwareUI();
+      selectTask('primes');
+      // Draw initial Amdahl preview curve
+      const initialPoints = Array.from({ length: state.maxCores }, (_, i) => {
+        const n = i + 1;
+        return { n, speedup: 1 / (0.03 + 0.97 / n + 0.002 * (n - 1)) };
+      });
+      drawAmdahlChart(initialPoints, state.selectedThreads);
+    });
+  </script>
+</body>
+</html>
