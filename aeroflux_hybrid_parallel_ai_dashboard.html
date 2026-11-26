@@ -1,0 +1,1485 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AeroFlux-Hybrid: Kotlin + Julia Parallel AI Engine</title>
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS & RESET (Zero external dependencies, high-contrast telemetry)
+       ========================================================================== */
+    :root {
+      --bg-base: #070b14;
+      --bg-surface: #0d1424;
+      --bg-surface-elevated: #131d33;
+      --border-subtle: #1e2d4a;
+      --border-active: #2e4875;
+
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --accent-cyan: #06b6d4;
+      --accent-cyan-glow: rgba(6, 182, 212, 0.25);
+      --accent-emerald: #10b981;
+      --accent-emerald-glow: rgba(16, 185, 129, 0.2);
+      --accent-amber: #f59e0b;
+      --accent-amber-glow: rgba(245, 158, 11, 0.25);
+      --accent-rose: #f43f5e;
+      --accent-purple: #8b5cf6;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      min-height: 100vh;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(circle at 15% 10%, rgba(6, 182, 212, 0.06), transparent 35%),
+        radial-gradient(circle at 85% 90%, rgba(16, 185, 129, 0.05), transparent 35%);
+    }
+
+    /* ==========================================================================
+       LAYOUT CONTAINERS
+       ========================================================================== */
+    .app-container {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 16px 20px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* ==========================================================================
+       HEADER BAR
+       ========================================================================== */
+    .header {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 16px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(139, 92, 246, 0.2));
+      border: 1px solid var(--accent-cyan);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent-cyan);
+      flex-shrink: 0;
+      box-shadow: 0 0 18px var(--accent-cyan-glow);
+    }
+
+    .brand-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand-subtitle {
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .status-badge {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.06em;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-transform: uppercase;
+      transition: all 0.25s ease;
+    }
+
+    .status-badge.idle {
+      background: rgba(100, 116, 139, 0.18);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .status-badge.running {
+      background: var(--accent-emerald-glow);
+      color: var(--accent-emerald);
+      border: 1px solid var(--accent-emerald);
+      box-shadow: 0 0 12px var(--accent-emerald-glow);
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .status-badge.running .status-dot {
+      animation: pulse 1.2s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
+    }
+
+    .header-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .kpi-pill {
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 8px 14px;
+      min-width: 145px;
+    }
+
+    .kpi-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .kpi-value {
+      font-family: var(--font-mono);
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin-top: 2px;
+    }
+
+    .kpi-value.cyan { color: var(--accent-cyan); }
+    .kpi-value.emerald { color: var(--accent-emerald); }
+    .kpi-value.amber { color: var(--accent-amber); }
+
+    /* ==========================================================================
+       CONTROL PANEL
+       ========================================================================== */
+    .control-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 18px 22px;
+      display: grid;
+      grid-template-columns: auto auto 1fr auto;
+      align-items: center;
+      gap: 20px;
+    }
+
+    @media (max-width: 1120px) {
+      .control-panel {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .control-panel {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .btn {
+      font-family: var(--font-sans);
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 11px 18px;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.18s ease;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0891b2, #0284c7);
+      color: #ffffff;
+      border-color: #22d3ee;
+      box-shadow: 0 4px 16px rgba(6, 182, 212, 0.3);
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #06b6d4, #0369a1);
+      box-shadow: 0 6px 20px rgba(6, 182, 212, 0.45);
+    }
+
+    .btn-primary.stop-mode {
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      border-color: #fb7185;
+      box-shadow: 0 4px 16px rgba(244, 63, 94, 0.3);
+    }
+
+    .btn-burst {
+      background: rgba(245, 158, 11, 0.14);
+      color: var(--accent-amber);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+    }
+
+    .btn-burst:hover {
+      background: rgba(245, 158, 11, 0.24);
+      box-shadow: 0 0 18px var(--accent-amber-glow);
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 0.75rem;
+      background: var(--bg-surface-elevated);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .btn-sm:hover {
+      color: var(--text-primary);
+      border-color: var(--border-active);
+    }
+
+    /* Slider Control */
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: var(--bg-surface-elevated);
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .slider-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .slider-val {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--accent-cyan);
+      background: rgba(6, 182, 212, 0.14);
+      padding: 1px 8px;
+      border-radius: 4px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: #1e293b;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 10px var(--accent-cyan);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    /* Segmented Mode Toggle */
+    .mode-switch-wrapper {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .mode-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .segmented-control {
+      display: inline-flex;
+      background: var(--bg-base);
+      padding: 4px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .seg-btn {
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 7px 12px;
+      border: none;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .seg-btn.active {
+      background: var(--bg-surface-elevated);
+      color: var(--accent-emerald);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .seg-btn.active.seq {
+      color: var(--accent-amber);
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+
+    /* ==========================================================================
+       MAIN WORKSPACE GRID
+       ========================================================================== */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 1080px) {
+      .workspace-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 12px;
+    }
+
+    .panel-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tag-pill {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(139, 92, 246, 0.16);
+      color: #c4b5fd;
+      border: 1px solid rgba(139, 92, 246, 0.35);
+    }
+
+    .tag-pill.kotlin {
+      background: rgba(6, 182, 212, 0.14);
+      color: #67e8f9;
+      border-color: rgba(6, 182, 212, 0.35);
+    }
+
+    /* Speedup Comparison Banner */
+    .speedup-banner {
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.82rem;
+    }
+
+    .speedup-stat {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+    }
+
+    .speedup-badge {
+      background: var(--accent-emerald-glow);
+      color: var(--accent-emerald);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.78rem;
+    }
+
+    /* ==========================================================================
+       JULIA WORKER THREADS GRID
+       ========================================================================== */
+    .threads-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 12px;
+    }
+
+    .thread-card {
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.2s ease, opacity 0.25s ease, transform 0.2s ease;
+    }
+
+    .thread-card.active {
+      border-color: rgba(6, 182, 212, 0.55);
+      box-shadow: inset 0 0 18px rgba(6, 182, 212, 0.06);
+    }
+
+    .thread-card.heavy {
+      border-color: rgba(245, 158, 11, 0.7);
+      box-shadow: inset 0 0 20px rgba(245, 158, 11, 0.1);
+    }
+
+    .thread-card.parked {
+      opacity: 0.45;
+      border-style: dashed;
+    }
+
+    .thread-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+    }
+
+    .thread-id {
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .thread-load {
+      font-weight: 700;
+      color: var(--accent-cyan);
+    }
+
+    .thread-card.heavy .thread-load {
+      color: var(--accent-amber);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 7px;
+      background: var(--bg-base);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent-cyan), var(--accent-emerald));
+      transition: width 0.12s linear, background 0.2s ease;
+    }
+
+    .thread-card.heavy .progress-fill {
+      background: linear-gradient(90deg, var(--accent-amber), var(--accent-rose));
+    }
+
+    .thread-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+    }
+
+    .thread-batch {
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .thread-task {
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .thread-card.active .thread-task {
+      color: var(--accent-emerald);
+    }
+
+    .thread-card.heavy .thread-task {
+      color: var(--accent-amber);
+    }
+
+    /* ==========================================================================
+       RIGHT COLUMN: TELEMETRY CHART & KOTLIN CONSOLE
+       ========================================================================== */
+    .right-column {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .chart-wrapper {
+      position: relative;
+      width: 100%;
+      height: 225px;
+      background: var(--bg-base);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    canvas#telemetryCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .chart-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-swatch {
+      width: 12px;
+      height: 3px;
+      border-radius: 2px;
+    }
+
+    /* Kotlin Terminal Console */
+    .console-box {
+      background: #05080f;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      height: 340px;
+      overflow-y: auto;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      line-height: 1.55;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      scroll-behavior: smooth;
+    }
+
+    .console-box::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .console-box::-webkit-scrollbar-track {
+      background: #05080f;
+    }
+
+    .console-box::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 3px;
+    }
+
+    .log-entry {
+      display: flex;
+      gap: 8px;
+      align-items: baseline;
+      border-bottom: 1px solid rgba(30, 45, 74, 0.35);
+      padding-bottom: 4px;
+      animation: fadeInLog 0.18s ease-out;
+    }
+
+    @keyframes fadeInLog {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .log-time {
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .log-tag {
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .log-tag.io { color: var(--accent-cyan); }
+    .log-tag.chan { color: #a78bfa; }
+    .log-tag.ipc { color: var(--accent-emerald); }
+    .log-tag.ai { color: var(--accent-amber); }
+    .log-tag.alert { color: var(--accent-rose); }
+
+    .log-msg {
+      color: #cbd5e1;
+      word-break: break-word;
+    }
+
+    .log-metric {
+      color: var(--accent-emerald);
+      font-weight: 600;
+    }
+
+    .channel-bar-container {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+      background: var(--bg-surface-elevated);
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .channel-meter {
+      flex: 1;
+      height: 6px;
+      background: var(--bg-base);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .channel-meter-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent-purple);
+      transition: width 0.15s ease;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <!-- ======================================================================
+         HEADER
+         ====================================================================== -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            <span>AeroFlux-Hybrid: Kotlin + Julia Parallel AI Engine</span>
+            <span id="statusBadge" class="status-badge idle">
+              <span class="status-dot"></span>
+              <span id="statusText">IDLE / ОЧІКУВАННЯ</span>
+            </span>
+          </div>
+          <div class="brand-subtitle">
+            Гібридний конвеєр телеметрії реального часу • Ktor/Coroutines ⇄ Oxygen.jl/Flux.jl
+          </div>
+        </div>
+      </div>
+
+      <div class="header-metrics">
+        <div class="kpi-pill">
+          <div class="kpi-label">Пропускна здатність</div>
+          <div id="kpiThroughput" class="kpi-value cyan">0.0 батчів/с</div>
+        </div>
+        <div class="kpi-pill">
+          <div class="kpi-label">Середня затримка IPC</div>
+          <div id="kpiLatency" class="kpi-value emerald">0.0 мс</div>
+        </div>
+        <div class="kpi-pill">
+          <div class="kpi-label">Оброблено матриць</div>
+          <div id="kpiTotalBatches" class="kpi-value">0</div>
+        </div>
+        <div class="kpi-pill">
+          <div class="kpi-label">Виявлено аномалій ШІ</div>
+          <div id="kpiAnomalies" class="kpi-value amber">0</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ======================================================================
+         CONTROL PANEL
+         ====================================================================== -->
+    <section class="control-panel" aria-label="Панель керування симуляцією">
+      <button id="btnToggleStream" class="btn btn-primary" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <polygon points="5 3 19 12 5 21 5 3"></polygon>
+        </svg>
+        <span id="btnToggleText">Запустити паралельну обробку</span>
+      </button>
+
+      <button id="btnInjectLoad" class="btn btn-burst" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
+        </svg>
+        <span>Додати навантаження (ШІ-аналіз)</span>
+      </button>
+
+      <div class="slider-group">
+        <div class="slider-header">
+          <label for="threadSlider">Кількість потоків Julia (<code>JULIA_NUM_THREADS</code>)</label>
+          <span id="threadCountVal" class="slider-val">8 Threads</span>
+        </div>
+        <input id="threadSlider" type="range" min="1" max="16" value="8" />
+      </div>
+
+      <div class="mode-switch-wrapper">
+        <span class="mode-label">Режим виконання ядра</span>
+        <div class="segmented-control" role="group" aria-label="Режим виконання">
+          <button id="btnModeSeq" class="seg-btn" type="button">Послідовний (1 потік)</button>
+          <button id="btnModePar" class="seg-btn active" type="button">Паралельний (Multi-threaded)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         MAIN DASHBOARD WORKSPACE
+         ====================================================================== -->
+    <main class="workspace-grid">
+      <!-- LEFT: JULIA COMPUTE CORE THREADS -->
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>Обчислювальне ядро Julia (Threads.@threads)</span>
+            <span class="tag-pill">Flux.jl + FFTW</span>
+          </div>
+          <span id="activeCoresSummary" style="font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-secondary);">
+            Активних воркерів: 8 / 8
+          </span>
+        </div>
+
+        <div class="speedup-banner">
+          <div class="speedup-stat">
+            <span style="color: var(--text-secondary);">Базовий час 1 батчу (1 потік):</span>
+            <span style="color: var(--accent-amber); font-weight: 700;">~48.0 мс</span>
+          </div>
+          <div class="speedup-stat">
+            <span style="color: var(--text-secondary);">Поточний час кластера:</span>
+            <span id="clusterBatchTime" style="color: var(--accent-cyan); font-weight: 700;">~7.2 мс</span>
+          </div>
+          <div class="speedup-stat">
+            <span style="color: var(--text-secondary);">Прискорення (Speedup):</span>
+            <span id="speedupBadge" class="speedup-badge">6.67x швидше</span>
+          </div>
+        </div>
+
+        <div id="threadsGrid" class="threads-grid">
+          <!-- Динамічні картки потоків рендеряться через JS -->
+        </div>
+      </section>
+
+      <!-- RIGHT: TELEMETRY CHART & KOTLIN CONSOLE -->
+      <div class="right-column">
+        <!-- TELEMETRY CANVAS PANEL -->
+        <section class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span>Спектральна телеметрія та ШІ-оцінка аномалій</span>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item">
+                <span class="legend-swatch" style="background: var(--accent-cyan);"></span>
+                Вібросигнал турбіни
+              </span>
+              <span class="legend-item">
+                <span class="legend-swatch" style="background: var(--accent-rose);"></span>
+                Flux.jl Anomaly Score
+              </span>
+            </div>
+          </div>
+          <div class="chart-wrapper">
+            <canvas id="telemetryCanvas"></canvas>
+          </div>
+        </section>
+
+        <!-- KOTLIN COROUTINES CONSOLE PANEL -->
+        <section class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span>Лог корутин Kotlin та IPC-мосту</span>
+              <span class="tag-pill kotlin">Coroutines • Flow • Ktor</span>
+            </div>
+            <button id="btnClearLogs" class="btn btn-sm" type="button">Очистити консоль</button>
+          </div>
+
+          <div class="channel-bar-container">
+            <span>Channel&lt;TelemetryBatch&gt; буфер:</span>
+            <div class="channel-meter">
+              <div id="channelMeterFill" class="channel-meter-fill"></div>
+            </div>
+            <span id="channelBufferText">0 / 32</span>
+          </div>
+
+          <div id="kotlinConsole" class="console-box" role="log" aria-live="polite">
+            <!-- Живий лог корутин -->
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    /**
+     * AeroFlux-Hybrid Real-Time Simulation Engine
+     * Симулює асинхронну диспетчеризацію батчів через Kotlin Coroutines / Channels
+     * та паралельну обробку матриць у Julia Threads.@threads + Flux.jl інференс.
+     */
+    (() => {
+      // ========================================================================
+      // 1. СТАН СИСТЕМИ (Application State)
+      // ========================================================================
+      const state = {
+        isRunning: false,
+        mode: 'parallel', // 'sequential' | 'parallel'
+        numThreads: 8,
+        batchCounter: 1000,
+        totalProcessed: 0,
+        anomaliesDetected: 0,
+        channelQueue: [],
+        maxChannelCapacity: 32,
+        workers: [],
+        completedTimestamps: [],
+        latencyHistory: [],
+        signalHistory: Array(140).fill(0),
+        anomalyHistory: Array(140).fill(0.08),
+        phase: 0,
+        burstRemaining: 0,
+        lastFrameTime: performance.now(),
+        producerAccumulator: 0,
+        logAccumulator: 0
+      };
+
+      // ========================================================================
+      // 2. DOM ЕЛЕМЕНТИ
+      // ========================================================================
+      const els = {
+        statusBadge: document.getElementById('statusBadge'),
+        statusText: document.getElementById('statusText'),
+        kpiThroughput: document.getElementById('kpiThroughput'),
+        kpiLatency: document.getElementById('kpiLatency'),
+        kpiTotalBatches: document.getElementById('kpiTotalBatches'),
+        kpiAnomalies: document.getElementById('kpiAnomalies'),
+        btnToggleStream: document.getElementById('btnToggleStream'),
+        btnToggleText: document.getElementById('btnToggleText'),
+        btnInjectLoad: document.getElementById('btnInjectLoad'),
+        threadSlider: document.getElementById('threadSlider'),
+        threadCountVal: document.getElementById('threadCountVal'),
+        btnModeSeq: document.getElementById('btnModeSeq'),
+        btnModePar: document.getElementById('btnModePar'),
+        activeCoresSummary: document.getElementById('activeCoresSummary'),
+        clusterBatchTime: document.getElementById('clusterBatchTime'),
+        speedupBadge: document.getElementById('speedupBadge'),
+        threadsGrid: document.getElementById('threadsGrid'),
+        channelMeterFill: document.getElementById('channelMeterFill'),
+        channelBufferText: document.getElementById('channelBufferText'),
+        kotlinConsole: document.getElementById('kotlinConsole'),
+        btnClearLogs: document.getElementById('btnClearLogs'),
+        canvas: document.getElementById('telemetryCanvas')
+      };
+
+      const ctx = els.canvas.getContext('2d');
+
+      // ========================================================================
+      // 3. ІНІЦІАЛІЗАЦІЯ ТА РЕНДЕРИНГ ВОРКЕРІВ JULIA
+      // ========================================================================
+      function initWorkers(count) {
+        const prevWorkers = state.workers;
+        state.workers = [];
+        els.threadsGrid.innerHTML = '';
+
+        for (let i = 0; i < count; i++) {
+          const existing = prevWorkers[i];
+          const worker = existing || {
+            id: i + 1,
+            busy: false,
+            progress: 0,
+            durationMs: 0,
+            batchId: null,
+            isHeavy: false,
+            loadPct: 0,
+            taskName: 'Очікування (Idle)'
+          };
+          state.workers.push(worker);
+
+          const card = document.createElement('div');
+          card.className = 'thread-card';
+          card.id = `worker-card-${worker.id}`;
+          card.innerHTML = `
+            <div class="thread-top">
+              <span class="thread-id">Thread #${worker.id}</span>
+              <span class="thread-load" id="worker-load-${worker.id}">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="worker-bar-${worker.id}"></div>
+            </div>
+            <div class="thread-meta">
+              <div class="thread-batch" id="worker-batch-${worker.id}">Батч: —</div>
+              <div class="thread-task" id="worker-task-${worker.id}">Очікування (Idle)</div>
+            </div>
+          `;
+          els.threadsGrid.appendChild(card);
+        }
+
+        updateSpeedupMetrics();
+      }
+
+      function updateSpeedupMetrics() {
+        const effectiveThreads = state.mode === 'sequential' ? 1 : state.numThreads;
+        // Закон Амдала з урахуванням IPC оверхеду (~5%)
+        const parallelEfficiency = 1 / ((0.05) + (0.95 / effectiveThreads));
+        const baseTimeMs = 48.0;
+        const estimatedClusterTime = baseTimeMs / parallelEfficiency;
+
+        els.activeCoresSummary.textContent =
+          state.mode === 'sequential'
+            ? `Активних воркерів: 1 / ${state.numThreads} (Послідовно)`
+            : `Активних воркерів: ${state.numThreads} / ${state.numThreads}`;
+
+        els.clusterBatchTime.textContent = `~${estimatedClusterTime.toFixed(1)} мс`;
+        els.speedupBadge.textContent = `${parallelEfficiency.toFixed(2)}x швидше`;
+        els.speedupBadge.style.color = effectiveThreads > 1 ? 'var(--accent-emerald)' : 'var(--accent-amber)';
+      }
+
+      // ========================================================================
+      // 4. ЛОГУВАННЯ КОРУТИН KOTLIN
+      // ========================================================================
+      function appendKotlinLog(tagType, tagLabel, htmlMessage) {
+        const now = new Date();
+        const timeStr =
+          now.toTimeString().split(' ')[0] +
+          '.' +
+          String(now.getMilliseconds()).padStart(3, '0');
+
+        const entry = document.createElement('div');
+        entry.className = 'log-entry';
+        entry.innerHTML = `
+          <span class="log-time">[${timeStr}]</span>
+          <span class="log-tag ${tagType}">${tagLabel}</span>
+          <span class="log-msg">${htmlMessage}</span>
+        `;
+
+        els.kotlinConsole.appendChild(entry);
+
+        // Обмежуємо історію логів до 85 записів для стабільних 60 FPS
+        while (els.kotlinConsole.children.length > 85) {
+          els.kotlinConsole.removeChild(els.kotlinConsole.firstChild);
+        }
+
+        els.kotlinConsole.scrollTop = els.kotlinConsole.scrollHeight;
+      }
+
+      // ========================================================================
+      // 5. ГЕНЕРАЦІЯ БАТЧІВ ТА ДИСПЕТЧЕРИЗАЦІЯ
+      // ========================================================================
+      function enqueueBatch(isHeavy = false) {
+        if (state.channelQueue.length >= state.maxChannelCapacity) {
+          // Backpressure у Kotlin Channel
+          if (Math.random() < 0.25) {
+            appendKotlinLog(
+              'chan',
+              '[Channel.SUSPEND]',
+              `Backpressure: буфер заповнений (32/32), очікування звільнення потоків Julia...`
+            );
+          }
+          return;
+        }
+
+        state.batchCounter++;
+        const batch = {
+          id: `B-${state.batchCounter}`,
+          matrixShape: isHeavy ? '2048×128 Float32' : '512×64 Float32',
+          isHeavy,
+          createdAt: performance.now()
+        };
+
+        state.channelQueue.push(batch);
+
+        if (isHeavy || Math.random() < 0.35) {
+          appendKotlinLog(
+            isHeavy ? 'ai' : 'io',
+            isHeavy ? '[Dispatchers.Default]' : '[Dispatchers.IO]',
+            `Сформовано матрицю <b>${batch.id}</b> (${batch.matrixShape}) → відправлено у <code>Channel</code>`
+          );
+        }
+      }
+
+      function dispatchToWorkers(now) {
+        const maxAllowedWorkers = state.mode === 'sequential' ? 1 : state.numThreads;
+
+        for (let i = 0; i < state.workers.length; i++) {
+          const worker = state.workers[i];
+
+          // Якщо режим послідовний, потоки #2..#N припарковані
+          if (i >= maxAllowedWorkers) {
+            worker.busy = false;
+            worker.progress = 0;
+            worker.loadPct = 0;
+            worker.batchId = null;
+            worker.taskName = 'Припарковано (Sequential mode)';
+            continue;
+          }
+
+          if (!worker.busy && state.channelQueue.length > 0) {
+            const batch = state.channelQueue.shift();
+            worker.busy = true;
+            worker.progress = 0;
+            worker.batchId = batch.id;
+            worker.isHeavy = batch.isHeavy;
+            worker.startedAt = now;
+            // Час виконання одного батчу на одному потоці Julia (мс)
+            const jitter = 0.85 + Math.random() * 0.3;
+            worker.durationMs = (batch.isHeavy ? 185 : 68) * jitter;
+            worker.taskName = batch.isHeavy
+              ? 'Flux.jl Deep Inference + FFT'
+              : 'FFTW Спектр + Нейро-фільтр';
+
+            if (batch.isHeavy) {
+              appendKotlinLog(
+                'ipc',
+                '[Ktor -> Oxygen.jl]',
+                `POST /api/v1/infer <b>${batch.id}</b> призначено на <b>Julia Thread #${worker.id}</b>`
+              );
+            }
+          }
+        }
+      }
+
+      function updateWorkers(dtMs, now) {
+        let activeCount = 0;
+
+        for (let i = 0; i < state.workers.length; i++) {
+          const w = state.workers[i];
+          const maxAllowed = state.mode === 'sequential' ? 1 : state.numThreads;
+
+          if (w.busy) {
+            activeCount++;
+            w.progress += (dtMs / w.durationMs) * 100;
+            w.loadPct = Math.min(100, Math.round(78 + Math.sin(now * 0.02 + w.id) * 18 + (w.isHeavy ? 6 : 0)));
+
+            if (w.progress >= 100) {
+              // Завершення обробки батчу в потоці Julia
+              const finishedBatchId = w.batchId;
+              const wasHeavy = w.isHeavy;
+              const totalLatency = Math.max(4.2, (now - w.startedAt) / (state.mode === 'parallel' ? 1.4 : 1.0));
+
+              w.busy = false;
+              w.progress = 0;
+              w.loadPct = 0;
+              w.batchId = null;
+              w.isHeavy = false;
+              w.taskName = 'Очікування (Idle)';
+
+              state.totalProcessed++;
+              state.completedTimestamps.push(now);
+              state.latencyHistory.push(totalLatency);
+              if (state.latencyHistory.length > 40) state.latencyHistory.shift();
+
+              const anomalyScore = wasHeavy
+                ? 0.76 + Math.random() * 0.21
+                : 0.05 + Math.random() * 0.16;
+
+              state.anomalyHistory.push(anomalyScore);
+              state.anomalyHistory.shift();
+
+              if (anomalyScore > 0.72) {
+                state.anomaliesDetected++;
+                appendKotlinLog(
+                  'alert',
+                  '[StateFlow.EMIT]',
+                  `⚠️ Аномалія у <b>${finishedBatchId}</b> (Thread #${w.id})! Score: <span class="log-metric">${anomalyScore.toFixed(3)}</span> • IPC: <span class="log-metric">${totalLatency.toFixed(1)} мс</span>`
+                );
+              } else if (Math.random() < 0.22) {
+                appendKotlinLog(
+                  'ipc',
+                  '[StateFlow.EMIT]',
+                  `Результат <b>${finishedBatchId}</b> (Thread #${w.id}): Норма (${anomalyScore.toFixed(3)}) за <span class="log-metric">${totalLatency.toFixed(1)} мс</span>`
+                );
+              }
+            }
+          }
+
+          // Оновлення DOM картки воркера
+          const cardEl = document.getElementById(`worker-card-${w.id}`);
+          const loadEl = document.getElementById(`worker-load-${w.id}`);
+          const barEl = document.getElementById(`worker-bar-${w.id}`);
+          const batchEl = document.getElementById(`worker-batch-${w.id}`);
+          const taskEl = document.getElementById(`worker-task-${w.id}`);
+
+          if (cardEl) {
+            const isParked = i >= maxAllowed;
+            cardEl.classList.toggle('parked', isParked);
+            cardEl.classList.toggle('active', w.busy && !w.isHeavy);
+            cardEl.classList.toggle('heavy', w.busy && w.isHeavy);
+
+            loadEl.textContent = `${w.loadPct}%`;
+            barEl.style.width = `${Math.min(100, w.progress)}%`;
+            batchEl.textContent = `Батч: ${w.batchId || '—'}`;
+            taskEl.textContent = w.taskName;
+          }
+        }
+
+        // Оновлення індикатора буфера Kotlin Channel
+        const fillPct = Math.round((state.channelQueue.length / state.maxChannelCapacity) * 100);
+        els.channelMeterFill.style.width = `${fillPct}%`;
+        els.channelBufferText.textContent = `${state.channelQueue.length} / ${state.maxChannelCapacity}`;
+      }
+
+      // ========================================================================
+      // 6. ОНОВЛЕННЯ KPI МЕТРИК
+      // ========================================================================
+      function updateKpis(now) {
+        // Очищаємо старі таймстемпи (вікно 2 секунди)
+        const windowMs = 2000;
+        while (state.completedTimestamps.length > 0 && now - state.completedTimestamps[0] > windowMs) {
+          state.completedTimestamps.shift();
+        }
+
+        const throughput = (state.completedTimestamps.length / (windowMs / 1000)).toFixed(1);
+        const avgLatency =
+          state.latencyHistory.length > 0
+            ? (state.latencyHistory.reduce((a, b) => a + b, 0) / state.latencyHistory.length).toFixed(1)
+            : '0.0';
+
+        els.kpiThroughput.textContent = `${throughput} батчів/с`;
+        els.kpiLatency.textContent = `${avgLatency} мс`;
+        els.kpiTotalBatches.textContent = state.totalProcessed.toLocaleString('uk-UA');
+        els.kpiAnomalies.textContent = state.anomaliesDetected.toLocaleString('uk-UA');
+      }
+
+      // ========================================================================
+      // 7. ВІЗУАЛІЗАЦІЯ ГРАФІКА ТЕЛЕМЕТРІЇ НА CANVAS (Responsive)
+      // ========================================================================
+      function resizeCanvas() {
+        const rect = els.canvas.parentElement.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        els.canvas.width = rect.width * dpr;
+        els.canvas.height = rect.height * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function renderTelemetryChart() {
+        const width = els.canvas.clientWidth;
+        const height = els.canvas.clientHeight;
+        if (width === 0 || height === 0) return;
+
+        ctx.clearRect(0, 0, width, height);
+
+        // Сітка осцилографа
+        ctx.strokeStyle = 'rgba(30, 45, 74, 0.55)';
+        ctx.lineWidth = 1;
+        const gridCols = 10;
+        const gridRows = 4;
+
+        for (let c = 1; c < gridCols; c++) {
+          const x = (width / gridCols) * c;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height);
+          ctx.stroke();
+        }
+        for (let r = 1; r < gridRows; r++) {
+          const y = (height / gridRows) * r;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+          ctx.stroke();
+        }
+
+        // Поріг тривоги ШІ (0.72)
+        const thresholdY = height * (1 - 0.72);
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)';
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(0, thresholdY);
+        ctx.lineTo(width, thresholdY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.75)';
+        ctx.font = '10px monospace';
+        ctx.fillText('ПОРІГ АНОМАЛІЇ (0.72)', 10, thresholdY - 5);
+
+        const len = state.signalHistory.length;
+        const stepX = width / (len - 1);
+
+        // 1. Лінія вхідного вібросигналу (Cyan)
+        ctx.beginPath();
+        ctx.strokeStyle = '#06b6d4';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < len; i++) {
+          const x = i * stepX;
+          const norm = 0.5 + state.signalHistory[i] * 0.36;
+          const y = height * (1 - norm);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // 2. Лінія та заливка Flux.jl Anomaly Score (Rose/Amber)
+        ctx.beginPath();
+        for (let i = 0; i < len; i++) {
+          const x = i * stepX;
+          const val = state.anomalyHistory[i];
+          const y = height * (1 - val * 0.9);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Градієнт під кривою аномалій
+        ctx.lineTo(width, height);
+        ctx.lineTo(0, height);
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, 0, 0, height);
+        grad.addColorStop(0, 'rgba(244, 63, 94, 0.28)');
+        grad.addColorStop(1, 'rgba(244, 63, 94, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+
+      // ========================================================================
+      // 8. ГОЛОВНИЙ ЦИКЛ СИМУЛЯЦІЇ (60 FPS)
+      // ========================================================================
+      function simulationLoop(now) {
+        const dtMs = Math.min(50, now - state.lastFrameTime);
+        state.lastFrameTime = now;
+
+        // Генерація сигналу сенсора
+        state.phase += dtMs * (state.isRunning ? 0.014 : 0.003);
+        const isBurstActive = state.burstRemaining > 0 || state.workers.some((w) => w.isHeavy);
+        const noise = (Math.random() - 0.5) * (isBurstActive ? 0.55 : 0.14);
+        const harmonic =
+          Math.sin(state.phase) * 0.55 +
+          Math.sin(state.phase * 2.7) * (isBurstActive ? 0.42 : 0.18) +
+          noise;
+
+        state.signalHistory.push(Math.max(-1.1, Math.min(1.1, harmonic)));
+        state.signalHistory.shift();
+
+        // Якщо активний потік або є сплеск важкого навантаження
+        if (state.isRunning || state.burstRemaining > 0 || state.channelQueue.length > 0) {
+          if (state.isRunning) {
+            state.producerAccumulator += dtMs;
+            // Інтервал генерації нових батчів адаптується під потужність системи
+            const spawnInterval = state.mode === 'parallel' ? Math.max(18, 120 / state.numThreads) : 65;
+            while (state.producerAccumulator >= spawnInterval) {
+              state.producerAccumulator -= spawnInterval;
+              enqueueBatch(false);
+            }
+          }
+
+          if (state.burstRemaining > 0) {
+            enqueueBatch(true);
+            state.burstRemaining--;
+          }
+
+          dispatchToWorkers(now);
+          updateWorkers(dtMs, now);
+        } else {
+          // Повільне затухання індикатора аномалій в режимі очікування
+          const lastAnom = state.anomalyHistory[state.anomalyHistory.length - 1];
+          state.anomalyHistory.push(lastAnom * 0.96 + 0.06 * 0.04);
+          state.anomalyHistory.shift();
+        }
+
+        updateKpis(now);
+        renderTelemetryChart();
+        requestAnimationFrame(simulationLoop);
+      }
+
+      // ========================================================================
+      // 9. ОБРОБНИКИ ПОДІЙ КОРИСТУВАЧА
+      // ========================================================================
+      els.btnToggleStream.addEventListener('click', () => {
+        state.isRunning = !state.isRunning;
+
+        if (state.isRunning) {
+          els.statusBadge.className = 'status-badge running';
+          els.statusText.textContent = 'RUNNING / АКТИВНИЙ ПОТІК';
+          els.btnToggleStream.classList.add('stop-mode');
+          els.btnToggleText.textContent = 'Зупинити обробку';
+          els.btnToggleStream.querySelector('svg').innerHTML =
+            '<rect x="6" y="6" width="12" height="12" rx="1"></rect>';
+
+          appendKotlinLog(
+            'io',
+            '[CoroutineScope]',
+            `Запущено асинхронний конвеєр <code>Flow&lt;SensorFrame&gt;</code> → <code>Oxygen.jl</code> (${state.mode === 'parallel' ? state.numThreads + ' потоків' : '1 потік'})`
+          );
+        } else {
+          els.statusBadge.className = 'status-badge idle';
+          els.statusText.textContent = 'IDLE / ОЧІКУВАННЯ';
+          els.btnToggleStream.classList.remove('stop-mode');
+          els.btnToggleText.textContent = 'Запустити паралельну обробку';
+          els.btnToggleStream.querySelector('svg').innerHTML =
+            '<polygon points="5 3 19 12 5 21 5 3"></polygon>';
+
+          appendKotlinLog(
+            'chan',
+            '[CoroutineScope]',
+            `Генерацію потоку призупинено. Завершення залишкових задач у черзі...`
+          );
+        }
+      });
+
+      els.btnInjectLoad.addEventListener('click', () => {
+        const burstSize = Math.max(8, state.numThreads * 2);
+        state.burstRemaining += burstSize;
+        appendKotlinLog(
+          'ai',
+          '[BURST_INJECT]',
+          `⚡ Ін'єкція <b>${burstSize}</b> важких тензорів (2048×128 Float32) для глибокого ШІ-інференсу <code>Flux.jl</code>!`
+        );
+      });
+
+      els.threadSlider.addEventListener('input', (e) => {
+        state.numThreads = parseInt(e.target.value, 10);
+        els.threadCountVal.textContent = `${state.numThreads} ${state.numThreads === 1 ? 'Thread' : 'Threads'}`;
+        initWorkers(state.numThreads);
+        appendKotlinLog(
+          'ipc',
+          '[ClusterConfig]',
+          `Пул воркерів Julia переконфігуровано: <b>JULIA_NUM_THREADS=${state.numThreads}</b>`
+        );
+      });
+
+      els.btnModeSeq.addEventListener('click', () => {
+        if (state.mode === 'sequential') return;
+        state.mode = 'sequential';
+        els.btnModeSeq.classList.add('active', 'seq');
+        els.btnModePar.classList.remove('active');
+        updateSpeedupMetrics();
+        appendKotlinLog(
+          'ai',
+          '[ExecutionMode]',
+          `Перемкнено у <b>Послідовний режим (1 потік)</b> — паралелізм вимкнено для бенчмарку.`
+        );
+      });
+
+      els.btnModePar.addEventListener('click', () => {
+        if (state.mode === 'parallel') return;
+        state.mode = 'parallel';
+        els.btnModePar.classList.add('active');
+        els.btnModeSeq.classList.remove('active', 'seq');
+        updateSpeedupMetrics();
+        appendKotlinLog(
+          'ipc',
+          '[ExecutionMode]',
+          `Перемкнено у <b>Паралельний режим (Threads.@threads)</b> на ${state.numThreads} ядрах.`
+        );
+      });
+
+      els.btnClearLogs.addEventListener('click', () => {
+        els.kotlinConsole.innerHTML = '';
+        appendKotlinLog('io', '[System]', 'Консоль корутин очищено.');
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      // ========================================================================
+      // 10. СТАРТ ДОДАТКУ
+      // ========================================================================
+      window.addEventListener('load', () => {
+        resizeCanvas();
+        initWorkers(state.numThreads);
+        appendKotlinLog(
+          'ipc',
+          '[AeroFlux-Init]',
+          'Ініціалізовано міст <code>Kotlin Ktor Client</code> ⇄ <code>Julia Oxygen.jl (127.0.0.1:8088)</code>.'
+        );
+        appendKotlinLog(
+          'ai',
+          '[Flux.jl]',
+          'Нейромережа автоенкодера <code>Chain(Dense(64=>32, relu), Dense(32=>64))</code> прогріта (JIT compiled).'
+        );
+        requestAnimationFrame(simulationLoop);
+      });
+    })();
+  </script>
+</body>
+</html>
