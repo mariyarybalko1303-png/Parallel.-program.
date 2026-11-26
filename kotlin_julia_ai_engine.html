@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="uk" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Гібридна система паралельних обчислень: Kotlin + Julia AI Engine</title>
+    <!-- Підключення Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Підключення шрифтів Inter та JetBrains Mono для телеметрії -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        hpc: {
+                            bg: '#090d16',
+                            panel: '#111827',
+                            card: '#161f33',
+                            border: '#1f2937',
+                            kotlin: '#7f52ff',
+                            kotlinGlow: 'rgba(127, 82, 255, 0.35)',
+                            julia: '#389826',
+                            juliaPurple: '#9558b2',
+                            juliaRed: '#cb3c33',
+                            accent: '#06b6d4',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #090d16;
+            color: #e5e7eb;
+            font-family: 'Inter', sans-serif;
+            background-image: 
+                radial-gradient(circle at 15% 15%, rgba(127, 82, 255, 0.08) 0%, transparent 40%),
+                radial-gradient(circle at 85% 85%, rgba(56, 152, 38, 0.08) 0%, transparent 40%);
+        }
+
+        /* Кастомний скролбар для терміналу логів */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0d1320;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4b5563;
+        }
+
+        /* Стилізація повзунків (Range Inputs) */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #06b6d4;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 10px rgba(6, 182, 212, 0.6);
+            border: 2px solid #ffffff;
+            transition: transform 0.15s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #1f2937;
+            border-radius: 999px;
+        }
+
+        /* Анімація пульсації для активного статусу */
+        @keyframes pulseGlow {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+        .status-dot-active {
+            animation: pulseGlow 1.5s infinite ease-in-out;
+        }
+
+        /* Сітка фону для блоку ШІ */
+        .ai-grid-bg {
+            background-size: 20px 20px;
+            background-image: 
+                linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+    <!-- Верхня панель навігації та статусу кластера -->
+    <header class="border-b border-gray-800/80 bg-[#0d1320]/90 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#7f52ff] via-cyan-500 to-[#389826] p-[2px] shadow-lg shadow-cyan-500/10">
+                    <div class="w-full h-full bg-[#090d16] rounded-[10px] flex items-center justify-center font-mono font-bold text-sm text-white">
+                        K+J
+                    </div>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+                        Гібридна система паралельних обчислень
+                        <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded text-xs font-mono bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                            HPC v2.4
+                        </span>
+                    </h1>
+                    <p class="text-xs text-gray-400 font-mono">
+                        <span class="text-[#a97bff]">Kotlin Coroutines Orchestrator</span> ⇄ <span class="text-[#5cd647]">Julia Flux.jl AI Engine</span>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Індикатори стану підсистем -->
+            <div class="flex flex-wrap items-center gap-3 sm:gap-5 text-xs font-mono">
+                <div class="flex items-center gap-2 bg-gray-900/90 px-3 py-1.5 rounded-lg border border-gray-800">
+                    <span id="status-dot-kotlin" class="w-2 h-2 rounded-full bg-[#7f52ff]"></span>
+                    <span class="text-gray-400">JVM Dispatcher:</span>
+                    <span id="status-text-kotlin" class="text-white font-semibold">IDLE</span>
+                </div>
+                <div class="flex items-center gap-2 bg-gray-900/90 px-3 py-1.5 rounded-lg border border-gray-800">
+                    <span id="status-dot-ipc" class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                    <span class="text-gray-400">IPC Bridge:</span>
+                    <span class="text-cyan-400 font-semibold">UDS / Zero-Copy</span>
+                </div>
+                <div class="flex items-center gap-2 bg-gray-900/90 px-3 py-1.5 rounded-lg border border-gray-800">
+                    <span id="status-dot-julia" class="w-2 h-2 rounded-full bg-[#389826]"></span>
+                    <span class="text-gray-400">Julia Runtime:</span>
+                    <span id="status-text-julia" class="text-[#5cd647] font-semibold">READY</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Головний контейнер дашборду -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- ЛІВА КОЛОНКА (4 cols): Конфігурація задачі та ШІ-Оптимізатор -->
+        <div class="lg:col-span-5 xl:col-span-4 flex flex-col gap-6">
+
+            <!-- Панель 1: Конфігурація обчислювальної задачі -->
+            <section class="bg-[#111827] border border-gray-800 rounded-2xl p-5 shadow-xl">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-300 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path>
+                        </svg>
+                        1. Конфігурація задачі
+                    </h2>
+                    <span class="text-xs font-mono text-gray-500">Task Config</span>
+                </div>
+
+                <!-- Вибір типу задачі (Radio Cards) -->
+                <div class="space-y-2.5 mb-5" id="task-selector">
+                    <label class="block text-xs text-gray-400 mb-1">Оберіть алгоритм обчислень:</label>
+                    
+                    <!-- Задача 1: GEMM -->
+                    <div data-task="gemm" class="task-card cursor-pointer rounded-xl p-3.5 border border-cyan-500/60 bg-cyan-500/10 transition-all hover:border-cyan-400">
+                        <div class="flex items-start justify-between">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-4 h-4 rounded-full border-2 border-cyan-400 flex items-center justify-center">
+                                    <div class="w-2 h-2 rounded-full bg-cyan-400 task-radio-dot"></div>
+                                </div>
+                                <div>
+                                    <div class="text-sm font-semibold text-white">Множення великих матриць (GEMM)</div>
+                                    <div class="text-xs text-gray-400 mt-0.5">Щільна лінійна алгебра • O(N³) • Висока локальність кешу</div>
+                                </div>
+                            </div>
+                            <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-gray-900 text-cyan-300 border border-gray-700">BLAS/SIMD</span>
+                        </div>
+                    </div>
+
+                    <!-- Задача 2: Monte Carlo -->
+                    <div data-task="montecarlo" class="task-card cursor-pointer rounded-xl p-3.5 border border-gray-800 bg-[#161f33]/60 transition-all hover:border-gray-700">
+                        <div class="flex items-start justify-between">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-4 h-4 rounded-full border-2 border-gray-600 flex items-center justify-center">
+                                    <div class="w-2 h-2 rounded-full bg-transparent task-radio-dot"></div>
+                                </div>
+                                <div>
+                                    <div class="text-sm font-semibold text-gray-200">Симуляція Монте-Карло (Risk Engine)</div>
+                                    <div class="text-xs text-gray-400 mt-0.5">Стохастичне моделювання • Embarrassingly Parallel</div>
+                                </div>
+                            </div>
+                            <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-gray-900 text-emerald-400 border border-gray-700">GPU/Threads</span>
+                        </div>
+                    </div>
+
+                    <!-- Задача 3: Graph Processing -->
+                    <div data-task="graph" class="task-card cursor-pointer rounded-xl p-3.5 border border-gray-800 bg-[#161f33]/60 transition-all hover:border-gray-700">
+                        <div class="flex items-start justify-between">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-4 h-4 rounded-full border-2 border-gray-600 flex items-center justify-center">
+                                    <div class="w-2 h-2 rounded-full bg-transparent task-radio-dot"></div>
+                                </div>
+                                <div>
+                                    <div class="text-sm font-semibold text-gray-200">Обробка графів (PageRank / BFS)</div>
+                                    <div class="text-xs text-gray-400 mt-0.5">Розріджені матриці • Нерівномірний доступ до пам'яті</div>
+                                </div>
+                            </div>
+                            <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-gray-900 text-purple-400 border border-gray-700">Work-Stealing</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Повзунки параметрів -->
+                <div class="space-y-5 pt-2 border-t border-gray-800/80">
+                    <!-- Повзунок 1: Обсяг даних -->
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <label for="workload-slider" class="text-xs font-medium text-gray-300">Обсяг вхідних даних (елементів)</label>
+                            <span id="workload-value" class="text-xs font-mono font-bold text-cyan-400 bg-cyan-950/60 px-2.5 py-0.5 rounded border border-cyan-800/50">
+                                1.00 × 10⁶ (1,000,000)
+                            </span>
+                        </div>
+                        <input type="range" id="workload-slider" min="4" max="8" step="0.1" value="6" class="w-full">
+                        <div class="flex justify-between text-[10px] font-mono text-gray-500 mt-1">
+                            <span>10⁴ (10K)</span>
+                            <span>10⁶ (1M)</span>
+                            <span>10⁸ (100M)</span>
+                        </div>
+                    </div>
+
+                    <!-- Повзунок 2: Кількість віртуальних ядер -->
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <label for="cores-slider" class="text-xs font-medium text-gray-300">Доступні віртуальні ядра (CPU/GPU)</label>
+                            <span id="cores-value" class="text-xs font-mono font-bold text-[#a97bff] bg-purple-950/60 px-2.5 py-0.5 rounded border border-purple-800/50">
+                                16 Cores
+                            </span>
+                        </div>
+                        <input type="range" id="cores-slider" min="1" max="32" step="1" value="16" class="w-full">
+                        <div class="flex justify-between text-[10px] font-mono text-gray-500 mt-1">
+                            <span>1 Core</span>
+                            <span>8 Cores</span>
+                            <span>16 Cores</span>
+                            <span>32 Cores</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Кнопки запуску / зупинки -->
+                <div class="mt-6 flex gap-3">
+                    <button id="btn-run" class="flex-1 py-3 px-4 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-[#7f52ff] via-cyan-600 to-[#389826] hover:brightness-110 active:scale-[0.99] transition-all shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 cursor-pointer">
+                        <svg id="btn-run-icon" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" />
+                        </svg>
+                        <span id="btn-run-text">Запустити паралельне обчислення</span>
+                    </button>
+                    <button id="btn-stop" disabled class="py-3 px-3.5 rounded-xl font-semibold text-sm text-gray-400 bg-gray-800/80 border border-gray-700 hover:bg-red-950/50 hover:text-red-400 hover:border-red-800/60 disabled:opacity-40 disabled:pointer-events-none transition-all cursor-pointer" title="Зупинити виконання">
+                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8 7a1 1 0 00-1 1v4a1 1 0 001 1h4a1 1 0 001-1V8a1 1 0 00-1-1H8z" clip-rule="evenodd" />
+                        </svg>
+                    </button>
+                </div>
+            </section>
+
+            <!-- Панель 2: ШІ-Оптимізатор (Julia AI Engine) -->
+            <section class="bg-[#111827] border border-gray-800 rounded-2xl p-5 shadow-xl ai-grid-bg relative overflow-hidden">
+                <!-- Декоративне світіння Julia -->
+                <div class="absolute -top-12 -right-12 w-32 h-32 bg-[#389826]/15 rounded-full blur-2xl pointer-events-none"></div>
+
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-200 flex items-center gap-2">
+                        <span class="flex gap-1">
+                            <span class="w-2 h-2 rounded-full bg-[#cb3c33]"></span>
+                            <span class="w-2 h-2 rounded-full bg-[#389826]"></span>
+                            <span class="w-2 h-2 rounded-full bg-[#9558b2]"></span>
+                        </span>
+                        2. ШІ-Оптимізатор (Julia AI Engine)
+                    </h2>
+                    <span id="ai-inference-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-[#389826]/15 text-[#5cd647] border border-[#389826]/30">
+                        Flux.jl Ready (0.4ms)
+                    </span>
+                </div>
+
+                <p class="text-xs text-gray-400 mb-4 leading-relaxed">
+                    Нейромережа <code class="text-gray-200 font-mono">Chain(Dense(4, 16, relu), Dense(16, 3))</code> аналізує топологію задачі та пропускну здатність пам'яті в реальному часі:
+                </p>
+
+                <!-- Вибрана стратегія ШІ -->
+                <div class="bg-[#0d1320] border border-gray-800 rounded-xl p-3.5 mb-4">
+                    <div class="text-[11px] font-mono text-gray-400 uppercase mb-1">Обрана стратегія виконання:</div>
+                    <div id="ai-strategy-title" class="text-sm font-bold text-cyan-400 font-mono">
+                        Tiled SIMD (AVX-512) + Static Threads
+                    </div>
+                    <div id="ai-strategy-desc" class="text-xs text-gray-400 mt-1">
+                        Оптимально для щільних матриць: розбиття на L2-кеш блоки мінімізує cache misses.
+                    </div>
+                </div>
+
+                <!-- Метрики рішення ШІ (Grid 2x2) -->
+                <div class="grid grid-cols-2 gap-3 mb-4 font-mono">
+                    <div class="bg-[#161f33] border border-gray-800/80 rounded-xl p-3">
+                        <div class="text-[11px] text-gray-400">Optimal Chunk Size</div>
+                        <div id="ai-chunk-size" class="text-base font-bold text-white mt-0.5">65,536 el.</div>
+                        <div id="ai-chunks-count" class="text-[10px] text-gray-500 mt-0.5">16 батчів</div>
+                    </div>
+                    <div class="bg-[#161f33] border border-gray-800/80 rounded-xl p-3">
+                        <div class="text-[11px] text-gray-400">Активні воркери</div>
+                        <div id="ai-active-threads" class="text-base font-bold text-[#5cd647] mt-0.5">16 / 16 Threads</div>
+                        <div id="ai-gpu-offload" class="text-[10px] text-gray-500 mt-0.5">GPU Offload: OFF</div>
+                    </div>
+                </div>
+
+                <!-- Прогноз прискорення (Speedup & Efficiency) -->
+                <div class="bg-[#0d1320] border border-gray-800 rounded-xl p-3.5">
+                    <div class="flex justify-between items-end mb-2">
+                        <div>
+                            <div class="text-[11px] font-mono text-gray-400">Прогнозоване прискорення (Speedup)</div>
+                            <div class="flex items-baseline gap-2 mt-0.5">
+                                <span id="ai-speedup" class="text-2xl font-bold font-mono text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-[#5cd647]">
+                                    14.2x
+                                </span>
+                                <span id="ai-efficiency" class="text-xs font-mono text-emerald-400">
+                                    (88.7% ефективності)
+                                </span>
+                            </div>
+                        </div>
+                        <div class="text-right font-mono">
+                            <div class="text-[10px] text-gray-500">Оцінка часу</div>
+                            <div id="ai-est-time" class="text-xs font-semibold text-gray-300">~185 ms</div>
+                        </div>
+                    </div>
+                    <!-- Прогрес-бар ефективності -->
+                    <div class="w-full h-2 bg-gray-800 rounded-full overflow-hidden">
+                        <div id="ai-efficiency-bar" class="h-full bg-gradient-to-r from-[#7f52ff] via-cyan-400 to-[#389826] transition-all duration-300" style="width: 88.7%"></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ПРАВА КОЛОНКА (8 cols): Монітор потоків та Консоль телеметрії -->
+        <div class="lg:col-span-7 xl:col-span-8 flex flex-col gap-6">
+
+            <!-- Панель 3: Монітор потоків (Kotlin Coroutines + Julia Workers) -->
+            <section class="bg-[#111827] border border-gray-800 rounded-2xl p-5 shadow-xl">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-200 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-[#a97bff]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                            </svg>
+                            3. Монітор потоків (Kotlin Coroutines + Julia Workers)
+                        </h2>
+                        <p class="text-xs text-gray-400 mt-0.5">Утилізація обчислювальних потоків у реальному часі та стан асинхронної черги</p>
+                    </div>
+
+                    <!-- Живі лічильники Kotlin Dispatcher -->
+                    <div class="flex flex-wrap items-center gap-2.5 font-mono text-xs">
+                        <div class="bg-[#161f33] border border-gray-800 px-3 py-1.5 rounded-lg">
+                            <span class="text-gray-400">Coroutines:</span>
+                            <span id="metric-coroutines" class="text-[#a97bff] font-bold ml-1">0 active</span>
+                        </div>
+                        <div class="bg-[#161f33] border border-gray-800 px-3 py-1.5 rounded-lg">
+                            <span class="text-gray-400">IPC Buffer:</span>
+                            <span id="metric-buffer" class="text-cyan-400 font-bold ml-1">0%</span>
+                        </div>
+                        <div class="bg-[#161f33] border border-gray-800 px-3 py-1.5 rounded-lg">
+                            <span class="text-gray-400">Throughput:</span>
+                            <span id="metric-throughput" class="text-[#5cd647] font-bold ml-1">0.00 GFLOPS</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Загальний прогрес-бар виконання задачі -->
+                <div class="mb-5 bg-[#0d1320] border border-gray-800 rounded-xl p-3">
+                    <div class="flex justify-between items-center text-xs font-mono mb-1.5">
+                        <span id="pipeline-stage-label" class="text-gray-300">Очікування запуску задачі...</span>
+                        <span id="pipeline-percent" class="text-cyan-400 font-bold">0%</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-gray-800 rounded-full overflow-hidden">
+                        <div id="pipeline-progress-bar" class="h-full bg-gradient-to-r from-[#7f52ff] via-cyan-400 to-[#389826] transition-all duration-150" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <!-- Сітка віртуальних ядер / Julia Workers (до 32 потоків) -->
+                <div id="workers-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2.5">
+                    <!-- Генерується динамічно через JavaScript -->
+                </div>
+
+                <!-- Легенда індикаторів -->
+                <div class="mt-4 pt-3 border-t border-gray-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-gray-400">
+                    <div class="flex items-center gap-4">
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#389826]"></span> Julia Thread Active</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span> High Load (&gt;85%)</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-gray-800 border border-gray-700"></span> Unallocated Core</span>
+                    </div>
+                    <div id="avg-cpu-load">Середнє завантаження активних ядер: <span class="text-white font-semibold">0%</span></div>
+                </div>
+            </section>
+
+            <!-- Панель 4: Живі логи взаємодії Kotlin ↔ Julia -->
+            <section class="bg-[#0d1320] border border-gray-800 rounded-2xl p-5 shadow-xl flex-1 flex flex-col min-h-[300px]">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <div class="flex gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-red-500/80"></span>
+                            <span class="w-2.5 h-2.5 rounded-full bg-yellow-500/80"></span>
+                            <span class="w-2.5 h-2.5 rounded-full bg-green-500/80"></span>
+                        </div>
+                        <h2 class="text-xs font-mono uppercase tracking-wider text-gray-300 ml-2">
+                            Телеметрія та логи взаємодії (Kotlin IPC ⇄ Julia Runtime)
+                        </h2>
+                    </div>
+                    <button id="btn-clear-logs" class="text-xs font-mono text-gray-400 hover:text-white px-2.5 py-1 rounded bg-gray-800/70 hover:bg-gray-800 border border-gray-700/70 transition-colors cursor-pointer">
+                        Очистити консоль
+                    </button>
+                </div>
+
+                <!-- Вікно терміналу -->
+                <div id="telemetry-console" class="flex-1 bg-[#070a11] border border-gray-800/90 rounded-xl p-3.5 font-mono text-xs overflow-y-auto max-h-[340px] space-y-1.5 leading-relaxed">
+                    <!-- Початкові системні повідомлення -->
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <script>
+        /**
+         * Архітектурний симулятор гібридної системи Kotlin + Julia AI Engine.
+         * Реалізує реактивну модель ШІ-оптимізатора та багатоетапну симуляцію виконання.
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            // Стан системи
+            const state = {
+                task: 'gemm',           // 'gemm' | 'montecarlo' | 'graph'
+                workloadExp: 6.0,       // 10^4 .. 10^8
+                cores: 16,              // 1 .. 32
+                isRunning: false,
+                simulationTimer: null,
+                aiDecision: {}
+            };
+
+            // Метадані задач
+            const TASK_PROFILES = {
+                gemm: {
+                    name: 'Множення великих матриць (GEMM)',
+                    shortName: 'GEMM_F64',
+                    computeIntensity: 1.4,
+                    parallelEfficiencyBase: 0.94,
+                    opsMultiplier: 2.2
+                },
+                montecarlo: {
+                    name: 'Симуляція Монте-Карло (Risk Engine)',
+                    shortName: 'MONTE_CARLO_SIM',
+                    computeIntensity: 1.0,
+                    parallelEfficiencyBase: 0.98, // Майже лінійне масштабування
+                    opsMultiplier: 1.6
+                },
+                graph: {
+                    name: 'Обробка графів (PageRank / BFS)',
+                    shortName: 'SPARSE_GRAPH_BFS',
+                    computeIntensity: 0.75,
+                    parallelEfficiencyBase: 0.81, // Закон Амдала через нерегулярну пам'ять
+                    opsMultiplier: 0.95
+                }
+            };
+
+            // DOM Елементи
+            const taskCards = document.querySelectorAll('.task-card');
+            const workloadSlider = document.getElementById('workload-slider');
+            const workloadValue = document.getElementById('workload-value');
+            const coresSlider = document.getElementById('cores-slider');
+            const coresValue = document.getElementById('cores-value');
+
+            const aiStrategyTitle = document.getElementById('ai-strategy-title');
+            const aiStrategyDesc = document.getElementById('ai-strategy-desc');
+            const aiChunkSize = document.getElementById('ai-chunk-size');
+            const aiChunksCount = document.getElementById('ai-chunks-count');
+            const aiActiveThreads = document.getElementById('ai-active-threads');
+            const aiGpuOffload = document.getElementById('ai-gpu-offload');
+            const aiSpeedup = document.getElementById('ai-speedup');
+            const aiEfficiency = document.getElementById('ai-efficiency');
+            const aiEfficiencyBar = document.getElementById('ai-efficiency-bar');
+            const aiEstTime = document.getElementById('ai-est-time');
+            const aiInferenceBadge = document.getElementById('ai-inference-badge');
+
+            const workersGrid = document.getElementById('workers-grid');
+            const metricCoroutines = document.getElementById('metric-coroutines');
+            const metricBuffer = document.getElementById('metric-buffer');
+            const metricThroughput = document.getElementById('metric-throughput');
+            const pipelineStageLabel = document.getElementById('pipeline-stage-label');
+            const pipelinePercent = document.getElementById('pipeline-percent');
+            const pipelineProgressBar = document.getElementById('pipeline-progress-bar');
+            const avgCpuLoadEl = document.getElementById('avg-cpu-load');
+
+            const btnRun = document.getElementById('btn-run');
+            const btnRunText = document.getElementById('btn-run-text');
+            const btnStop = document.getElementById('btn-stop');
+            const btnClearLogs = document.getElementById('btn-clear-logs');
+            const telemetryConsole = document.getElementById('telemetry-console');
+
+            const statusDotKotlin = document.getElementById('status-dot-kotlin');
+            const statusTextKotlin = document.getElementById('status-text-kotlin');
+            const statusDotJulia = document.getElementById('status-dot-julia');
+            const statusTextJulia = document.getElementById('status-text-julia');
+
+            /**
+             * Форматування великих чисел
+             */
+            function formatNumber(num) {
+                return Math.round(num).toLocaleString('en-US');
+            }
+
+            /**
+             * Логування в консоль телеметрії
+             */
+            function logEvent(source, message, type = 'info') {
+                const now = new Date();
+                const timeStr = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
+
+                const badgeStyles = {
+                    'KOTLIN-ORCHESTRATOR': 'text-[#a97bff] bg-purple-950/60 border-purple-800/50',
+                    'IPC-BRIDGE': 'text-cyan-400 bg-cyan-950/60 border-cyan-800/50',
+                    'JULIA-AI': 'text-amber-400 bg-amber-950/60 border-amber-800/50',
+                    'JULIA-RUNTIME': 'text-[#5cd647] bg-emerald-950/60 border-emerald-800/50',
+                    'SYSTEM': 'text-gray-300 bg-gray-800 border-gray-700'
+                };
+
+                const textColors = {
+                    info: 'text-gray-300',
+                    success: 'text-emerald-300 font-medium',
+                    warn: 'text-amber-300',
+                    error: 'text-red-400 font-medium'
+                };
+
+                const badgeClass = badgeStyles[source] || badgeStyles['SYSTEM'];
+                const msgClass = textColors[type] || textColors.info;
+
+                const line = document.createElement('div');
+                line.className = 'flex items-start gap-2 animate-fadeIn';
+                line.innerHTML = `
+                    <span class="text-gray-500 shrink-0 select-none">[${timeStr}]</span>
+                    <span class="px-1.5 py-0.2 rounded border text-[10px] font-semibold shrink-0 ${badgeClass}">${source}</span>
+                    <span class="${msgClass} break-words">${message}</span>
+                `;
+
+                telemetryConsole.appendChild(line);
+                telemetryConsole.scrollTop = telemetryConsole.scrollHeight;
+            }
+
+            /**
+             * Ініціалізація 32 слотів віртуальних ядер у моніторі
+             */
+            function initWorkersGrid() {
+                workersGrid.innerHTML = '';
+                for (let i = 1; i <= 32; i++) {
+                    const card = document.createElement('div');
+                    card.id = `worker-card-${i}`;
+                    card.className = 'bg-[#161f33] border border-gray-800 rounded-lg p-2 transition-all duration-200';
+                    card.innerHTML = `
+                        <div class="flex justify-between items-center text-[10px] font-mono mb-1">
+                            <span class="text-gray-400 font-semibold">W-${String(i).padStart(2, '0')}</span>
+                            <span id="worker-pct-${i}" class="text-gray-500">0%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-gray-900 rounded-full overflow-hidden">
+                            <div id="worker-bar-${i}" class="h-full bg-[#389826] transition-all duration-150" style="width: 0%"></div>
+                        </div>
+                    `;
+                    workersGrid.appendChild(card);
+                }
+            }
+
+            /**
+             * Оновлення візуального стану виділених/невиділених ядер
+             */
+            function updateWorkersAllocationVisual(allocatedThreads) {
+                for (let i = 1; i <= 32; i++) {
+                    const card = document.getElementById(`worker-card-${i}`);
+                    const pct = document.getElementById(`worker-pct-${i}`);
+                    const bar = document.getElementById(`worker-bar-${i}`);
+
+                    if (i <= allocatedThreads) {
+                        card.classList.remove('opacity-35', 'bg-[#0d1320]');
+                        card.classList.add('bg-[#161f33]', 'border-gray-700/80');
+                        if (!state.isRunning) {
+                            pct.textContent = 'IDLE';
+                            pct.className = 'text-cyan-400/80';
+                            bar.style.width = '0%';
+                        }
+                    } else {
+                        card.classList.add('opacity-35', 'bg-[#0d1320]');
+                        card.classList.remove('bg-[#161f33]', 'border-gray-700/80');
+                        pct.textContent = 'OFF';
+                        pct.className = 'text-gray-600';
+                        bar.style.width = '0%';
+                    }
+                }
+            }
+
+            /**
+             * Модель ШІ-Оптимізатора (імітація роботи нейромережі Flux.jl)
+             * Аналізує розмір даних, тип задачі та кількість ядер для вибору оптимальної стратегії.
+             */
+            function runAIOptimizer() {
+                const elements = Math.round(Math.pow(10, state.workloadExp));
+                const cores = state.cores;
+                const task = state.task;
+                const profile = TASK_PROFILES[task];
+
+                // ШІ вирішує, скільки потоків реально доцільно виділити (запобігання overhead на малих даних)
+                let optimalThreads = cores;
+                if (elements < 50000 && cores > 4) {
+                    optimalThreads = Math.max(2, Math.floor(cores / 4));
+                } else if (elements < 300000 && cores > 12) {
+                    optimalThreads = Math.max(4, Math.floor(cores / 2));
+                }
+
+                // Вибір стратегії виконання на основі архітектури задачі та обсягу
+                let strategyTitle = '';
+                let strategyDesc = '';
+                let gpuOffload = false;
+
+                if (elements >= 25000000 && (task === 'gemm' || task === 'montecarlo') && cores >= 16) {
+                    strategyTitle = 'Distributed Workers + CUDA/GPU Offload';
+                    strategyDesc = 'Великий обсяг тензорів: гібридний розподіл між CPU-воркерами та GPU-ядрами через KernelAbstractions.jl.';
+                    gpuOffload = true;
+                } else if (task === 'gemm') {
+                    strategyTitle = 'Tiled SIMD (AVX-512) + Static @threads';
+                    strategyDesc = 'Блочне розбиття матриць під розмір L2-кешу процесора з векторизацією @simd.';
+                } else if (task === 'montecarlo') {
+                    strategyTitle = 'Lock-Free RNG Streams + Dynamic @spawn';
+                    strategyDesc = 'Незалежні генератори випадкових чисел MersenneTwister на кожен потік без синхронізації.';
+                } else {
+                    strategyTitle = 'Work-Stealing Thread Pool + CSR Partitioning';
+                    strategyDesc = 'Динамічне балансування черги завдань для компенсації нерівномірного степеня вершин графа.';
+                }
+
+                // Розрахунок оптимального розміру чанку (Chunk Size)
+                const granularityFactor = task === 'graph' ? 4 : 2;
+                const numChunks = Math.max(optimalThreads, optimalThreads * granularityFactor);
+                const chunkSize = Math.max(256, Math.floor(elements / numChunks));
+
+                // Розрахунок прискорення (Закон Амдала + бонус за SIMD/GPU)
+                const serialFraction = 1 - profile.parallelEfficiencyBase;
+                const overheadPenalty = elements < 100000 ? 0.15 : 0.02;
+                let speedup = 1 / ((serialFraction + overheadPenalty) + (1 - serialFraction) / optimalThreads);
+                if (gpuOffload) speedup *= 1.45;
+                speedup = Math.max(1.0, Math.min(speedup, cores * 1.35));
+
+                const efficiency = Math.min(99.4, (speedup / optimalThreads) * 100);
+                const estimatedTimeMs = Math.max(12, Math.round((elements / (speedup * 45000)) * profile.computeIntensity * 10));
+
+                // Зберігаємо рішення ШІ
+                state.aiDecision = {
+                    elements,
+                    cores,
+                    optimalThreads,
+                    strategyTitle,
+                    strategyDesc,
+                    gpuOffload,
+                    chunkSize,
+                    numChunks,
+                    speedup,
+                    efficiency,
+                    estimatedTimeMs
+                };
+
+                // Оновлення UI
+                aiStrategyTitle.textContent = strategyTitle;
+                aiStrategyDesc.textContent = strategyDesc;
+                aiChunkSize.textContent = `${formatNumber(chunkSize)} el.`;
+                aiChunksCount.textContent = `${numChunks} батчів (chunks)`;
+                aiActiveThreads.textContent = `${optimalThreads} / ${cores} Threads`;
+                aiGpuOffload.textContent = gpuOffload ? 'GPU Offload: ENABLED (FP32)' : 'GPU Offload: STANDBY';
+                aiGpuOffload.className = gpuOffload ? 'text-[10px] text-cyan-400 font-semibold mt-0.5' : 'text-[10px] text-gray-500 mt-0.5';
+
+                aiSpeedup.textContent = `${speedup.toFixed(1)}x`;
+                aiEfficiency.textContent = `(${efficiency.toFixed(1)}% ефективності)`;
+                aiEfficiencyBar.style.width = `${Math.min(100, efficiency)}%`;
+                aiEstTime.textContent = estimatedTimeMs >= 1000 
+                    ? `~${(estimatedTimeMs / 1000).toFixed(2)} s` 
+                    : `~${estimatedTimeMs} ms`;
+
+                // Легка анімація інференсу
+                const inferenceTime = (0.2 + Math.random() * 0.4).toFixed(1);
+                aiInferenceBadge.textContent = `Flux.jl Inference (${inferenceTime}ms)`;
+
+                updateWorkersAllocationVisual(optimalThreads);
+            }
+
+            /**
+             * Обробка зміни типу задачі
+             */
+            taskCards.forEach(card => {
+                card.addEventListener('click', () => {
+                    if (state.isRunning) return;
+                    const selectedTask = card.getAttribute('data-task');
+                    state.task = selectedTask;
+
+                    taskCards.forEach(c => {
+                        const isSelected = c.getAttribute('data-task') === selectedTask;
+                        const dot = c.querySelector('.task-radio-dot');
+                        const circle = dot.parentElement;
+
+                        if (isSelected) {
+                            c.className = 'task-card cursor-pointer rounded-xl p-3.5 border border-cyan-500/60 bg-cyan-500/10 transition-all hover:border-cyan-400';
+                            circle.className = 'w-4 h-4 rounded-full border-2 border-cyan-400 flex items-center justify-center';
+                            dot.className = 'w-2 h-2 rounded-full bg-cyan-400 task-radio-dot';
+                        } else {
+                            c.className = 'task-card cursor-pointer rounded-xl p-3.5 border border-gray-800 bg-[#161f33]/60 transition-all hover:border-gray-700';
+                            circle.className = 'w-4 h-4 rounded-full border-2 border-gray-600 flex items-center justify-center';
+                            dot.className = 'w-2 h-2 rounded-full bg-transparent task-radio-dot';
+                        }
+                    });
+
+                    runAIOptimizer();
+                });
+            });
+
+            /**
+             * Обробка повзунків
+             */
+            workloadSlider.addEventListener('input', (e) => {
+                state.workloadExp = parseFloat(e.target.value);
+                const val = Math.round(Math.pow(10, state.workloadExp));
+                const mantissa = (val / Math.pow(10, Math.floor(state.workloadExp))).toFixed(2);
+                const exp = Math.floor(state.workloadExp);
+                workloadValue.textContent = `${mantissa} × 10^${exp} (${formatNumber(val)})`;
+                runAIOptimizer();
+            });
+
+            coresSlider.addEventListener('input', (e) => {
+                state.cores = parseInt(e.target.value, 10);
+                coresValue.textContent = `${state.cores} ${state.cores === 1 ? 'Core' : 'Cores'}`;
+                runAIOptimizer();
+            });
+
+            /**
+             * Керування візуальним станом під час запуску/зупинки
+             */
+            function setRunningUIState(running) {
+                state.isRunning = running;
+                btnRun.disabled = running;
+                btnStop.disabled = !running;
+                workloadSlider.disabled = running;
+                coresSlider.disabled = running;
+
+                if (running) {
+                    btnRun.classList.add('opacity-60', 'cursor-not-allowed');
+                    btnRunText.textContent = 'Виконується паралельний розрахунок...';
+                    statusDotKotlin.classList.add('status-dot-active');
+                    statusTextKotlin.textContent = 'DISPATCHING';
+                    statusTextKotlin.className = 'text-[#a97bff] font-semibold';
+                    statusDotJulia.classList.add('status-dot-active');
+                    statusTextJulia.textContent = 'COMPUTING';
+                } else {
+                    btnRun.classList.remove('opacity-60', 'cursor-not-allowed');
+                    btnRunText.textContent = 'Запустити паралельне обчислення';
+                    statusDotKotlin.classList.remove('status-dot-active');
+                    statusTextKotlin.textContent = 'IDLE';
+                    statusTextKotlin.className = 'text-white font-semibold';
+                    statusDotJulia.classList.remove('status-dot-active');
+                    statusTextJulia.textContent = 'READY';
+                    metricCoroutines.textContent = '0 active';
+                    metricBuffer.textContent = '0%';
+                }
+            }
+
+            /**
+             * Запуск симуляції повного циклу Kotlin Coroutines <-> Julia AI Engine
+             */
+            function startSimulation() {
+                if (state.isRunning) return;
+                setRunningUIState(true);
+
+                const decision = state.aiDecision;
+                const profile = TASK_PROFILES[state.task];
+                const totalDuration = Math.max(2800, Math.min(6500, decision.estimatedTimeMs * 6)); // Візуальна тривалість для зручності спостереження
+                const tickMs = 80;
+                const totalTicks = Math.floor(totalDuration / tickMs);
+                let currentTick = 0;
+
+                // Скидання прогресу
+                pipelineProgressBar.style.width = '0%';
+                pipelinePercent.textContent = '0%';
+
+                logEvent('KOTLIN-ORCHESTRATOR', `Ініціалізація задачі [${profile.shortName}]. Обсяг: ${formatNumber(decision.elements)} елементів.`);
+                logEvent('KOTLIN-ORCHESTRATOR', `Запуск ${Math.min(16, decision.numChunks)} корутин у Dispatchers.Default для асинхронної підготовки батчів...`);
+
+                state.simulationTimer = setInterval(() => {
+                    currentTick++;
+                    const progress = Math.min(100, (currentTick / totalTicks) * 100);
+                    pipelineProgressBar.style.width = `${progress.toFixed(1)}%`;
+                    pipelinePercent.textContent = `${Math.round(progress)}%`;
+
+                    // Етап 1 (0 - 18%): Підготовка та серіалізація даних у Kotlin
+                    if (progress <= 18) {
+                        pipelineStageLabel.textContent = 'Етап 1/4: Kotlin Coroutines — нарізка батчів та Apache Arrow серіалізація...';
+                        const activeCoroutines = Math.min(decision.numChunks, Math.ceil(decision.optimalThreads * 1.5));
+                        metricCoroutines.textContent = `${activeCoroutines} active`;
+                        metricBuffer.textContent = `${Math.round((progress / 18) * 92)}%`;
+                        metricThroughput.textContent = '0.00 GFLOPS';
+
+                        if (currentTick === 2) {
+                            logEvent('IPC-BRIDGE', `Передача метаданих та Zero-Copy буфера (${(decision.elements * 8 / (1024 * 1024)).toFixed(2)} MB) у Julia Worker Pool...`);
+                        }
+                    }
+                    // Етап 2 (18 - 30%): Інференс ШІ в Julia та прогрів потоків
+                    else if (progress <= 30) {
+                        pipelineStageLabel.textContent = 'Етап 2/4: Julia AI Engine (Flux.jl) — оптимізація графу та виділення потоків...';
+                        metricCoroutines.textContent = `${Math.max(2, Math.floor(decision.optimalThreads / 2))} awaiting`;
+                        metricBuffer.textContent = '64%';
+
+                        if (Math.abs(progress - 22) < (100 / totalTicks)) {
+                            logEvent('JULIA-AI', `Модель обрала стратегію: "${decision.strategyTitle}". Виділено ${decision.optimalThreads} потоків, chunk_size=${decision.chunkSize}.`, 'warn');
+                        }
+                    }
+                    // Етап 3 (30 - 90%): Паралельні обчислення в Julia
+                    else if (progress <= 90) {
+                        pipelineStageLabel.textContent = `Етап 3/4: Паралельне виконання в Julia (${decision.optimalThreads} активних воркерів)...`;
+                        metricCoroutines.textContent = `${decision.optimalThreads} suspended`;
+                        metricBuffer.textContent = `${Math.max(12, Math.round(85 - ((progress - 30) / 60) * 70))}%`;
+
+                        // Розрахунок поточної продуктивності GFLOPS
+                        const peakGflops = decision.speedup * profile.opsMultiplier * (decision.gpuOffload ? 14.5 : 4.2);
+                        const currentGflops = peakGflops * (0.88 + Math.random() * 0.22);
+                        metricThroughput.textContent = `${currentGflops.toFixed(2)} GFLOPS`;
+
+                        if (Math.abs(progress - 35) < (100 / totalTicks)) {
+                            logEvent('JULIA-RUNTIME', `Запущено Threads.@threads по ${decision.numChunks} чанках. Векторизація SIMD активована.`);
+                        }
+                        if (Math.abs(progress - 65) < (100 / totalTicks)) {
+                            logEvent('JULIA-RUNTIME', `Оброблено 50% блоків. Балансувальник навантаження підтримує рівномірний розподіл кешу L2/L3.`);
+                        }
+
+                        // Анімація завантаження кожного активного воркера
+                        let totalLoad = 0;
+                        for (let i = 1; i <= decision.optimalThreads; i++) {
+                            // Невелика природна флуктуація завантаження між потоками
+                            const baseLoad = state.task === 'graph' ? 76 : 89;
+                            const jitter = Math.floor(Math.random() * 18) - 6;
+                            const load = Math.max(45, Math.min(100, baseLoad + jitter));
+                            totalLoad += load;
+
+                            const bar = document.getElementById(`worker-bar-${i}`);
+                            const pct = document.getElementById(`worker-pct-${i}`);
+                            bar.style.width = `${load}%`;
+                            pct.textContent = `${load}%`;
+
+                            if (load > 88) {
+                                bar.className = 'h-full bg-amber-500 transition-all duration-150';
+                                pct.className = 'text-amber-400 font-bold';
+                            } else {
+                                bar.className = 'h-full bg-[#389826] transition-all duration-150';
+                                pct.className = 'text-[#5cd647]';
+                            }
+                        }
+                        const avgLoad = Math.round(totalLoad / decision.optimalThreads);
+                        avgCpuLoadEl.innerHTML = `Середнє завантаження активних ядер: <span class="text-emerald-400 font-semibold">${avgLoad}%</span>`;
+                    }
+                    // Етап 4 (90 - 100%): Агрегація результатів у Kotlin
+                    else {
+                        pipelineStageLabel.textContent = 'Етап 4/4: Агрегація результатів у Kotlin Coroutines та звільнення ресурсів...';
+                        metricBuffer.textContent = '0%';
+                        // Спад навантаження на потоках
+                        for (let i = 1; i <= decision.optimalThreads; i++) {
+                            const bar = document.getElementById(`worker-bar-${i}`);
+                            const pct = document.getElementById(`worker-pct-${i}`);
+                            const lowLoad = Math.floor(Math.random() * 20);
+                            bar.style.width = `${lowLoad}%`;
+                            bar.className = 'h-full bg-cyan-500 transition-all duration-150';
+                            pct.textContent = `${lowLoad}%`;
+                            pct.className = 'text-cyan-400';
+                        }
+                    }
+
+                    // Завершення
+                    if (currentTick >= totalTicks) {
+                        clearInterval(state.simulationTimer);
+                        finishSimulation(decision, profile);
+                    }
+                }, tickMs);
+            }
+
+            /**
+             * Успішне завершення обчислень
+             */
+            function finishSimulation(decision, profile) {
+                setRunningUIState(false);
+                updateWorkersAllocationVisual(decision.optimalThreads);
+                avgCpuLoadEl.innerHTML = `Середнє завантаження активних ядер: <span class="text-white font-semibold">0%</span>`;
+                pipelineStageLabel.textContent = `Завершено! Реальне прискорення: ${(decision.speedup * (0.96 + Math.random() * 0.08)).toFixed(2)}x`;
+
+                const actualTimeMs = Math.round(decision.estimatedTimeMs * (0.94 + Math.random() * 0.1));
+                logEvent('IPC-BRIDGE', `Отримано результуючий тензор з Julia Runtime без втрат пакетів.`);
+                logEvent('KOTLIN-ORCHESTRATOR', `Задача [${profile.shortName}] успішно завершена за ${actualTimeMs} мс. Фактичний Speedup: ${decision.speedup.toFixed(1)}x.`, 'success');
+            }
+
+            /**
+             * Примусова зупинка обчислень
+             */
+            btnStop.addEventListener('click', () => {
+                if (!state.isRunning) return;
+                clearInterval(state.simulationTimer);
+                setRunningUIState(false);
+                updateWorkersAllocationVisual(state.aiDecision.optimalThreads);
+                pipelineStageLabel.textContent = 'Виконання перервано користувачем (CancellationException).';
+                metricThroughput.textContent = '0.00 GFLOPS';
+                avgCpuLoadEl.innerHTML = `Середнє завантаження активних ядер: <span class="text-white font-semibold">0%</span>`;
+                logEvent('KOTLIN-ORCHESTRATOR', 'Отримано сигнал скасування. Корутини скасовано, надіслано SIGINT у Julia Worker Pool.', 'error');
+            });
+
+            btnRun.addEventListener('click', startSimulation);
+
+            btnClearLogs.addEventListener('click', () => {
+                telemetryConsole.innerHTML = '';
+                logEvent('SYSTEM', 'Буфер телеметрії очищено.');
+            });
+
+            // Початкова ініціалізація
+            initWorkersGrid();
+            runAIOptimizer();
+            logEvent('SYSTEM', 'Ініціалізація гібридного середовища Kotlin JVM + Julia 1.11 HPC Core...');
+            logEvent('JULIA-AI', 'Нейромережевий планувальник Flux.jl завантажено (ваги калібровано під SIMD/GPU).', 'success');
+            logEvent('KOTLIN-ORCHESTRATOR', 'Пул корутин готовий до диспетчеризації задач.');
+        });
+    </script>
+</body>
+</html>
